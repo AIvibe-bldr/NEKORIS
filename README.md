@@ -46,3 +46,11 @@ python3 -m http.server 8000   # → http://localhost:8000/
 - `src/world.js` — 家（壁・家具）、当たり判定、経路探索
 - `src/actors.js` — ネコ・イヌ・ネズミ・人のモデルとアニメーション
 - `src/main.js` — 操作、AI、ルール、HUD
+
+## タイトル素材の更新
+
+リポジトリのルートから実行します。通常のゲーム起動には以下のツールは不要です。
+
+- Blender 4.3 で `blender -b -P tools/mascot.py` を実行すると、タイトル専用の猫を描画し、透過画像 `assets/mascot.png` を更新します。
+- 任意の背景生成には Python と Pillow が必要です。環境変数 `FAL_KEY` をローカルに設定し、`python tools/fal_bg.py` を実行します。fal.ai の FLUX Schnell に固定の英文プロンプトを送信して1枚生成し、`assets/room.png` を置き換えます。利用料が発生する場合があります。キーをリポジトリやブラウザに保存しないでください。
+- Unreal Engine 5 では Python Editor Script Plugin と Editor Scripting Utilities を有効にし、エディタの Execute Python Script で `tools/import_ui.py` を指定します。2枚の PNG を /Game/NEKORIS/UI に UI 用テクスチャとして保存します。既存素材はスキップするため、更新時にはエディタの再インポートを使います。UMG では Image の Brush に割り当てます。ゲーム本体は Three.js で動作します。

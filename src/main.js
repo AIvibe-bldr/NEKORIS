@@ -97,6 +97,11 @@ const input = { x: 0, y: 0, dash: false, jumpBuf: 0, camDragT: 9 };
 const keys = new Set();
 if (isTouch) document.body.classList.add('touch');
 window.addEventListener('keydown', (e) => {
+  if (!$('info').hidden) {
+    if (e.code === 'Escape') guide(false);
+    return;
+  }
+  if (e.target === $('guide') && game.state === 'title') return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) input.jumpBuf = 0.15;
   if ((e.code === 'Enter') && game.state !== 'play') $('oBtn').click();
@@ -482,7 +487,16 @@ const HELP = `<p>おうちの中でネズミをぜんぶつかまえよう。<br
 <li>🧍 人は手が届くので、高い所でも油断しないで</li>
 <li>🙈 壁や家具のかげに隠れれば、イヌにも人にも見つからない</li>
 <li>🐭 ベッドやソファの下に逃げ込んだネズミは、出てくるまで手が出せない</li></ul>`;
-$('oBody').innerHTML = HELP;
+$('oBody').innerHTML = '<p>おうちのネズミをぜんぶつかまえよう！</p>';
+$('instructions').innerHTML = HELP;
+function guide(open) {
+  $('info').hidden = !open;
+  $('overlay').classList.toggle('reading', open);
+  $(open ? 'back' : 'guide').focus();
+  $('panel').scrollTop = 0;
+}
+$('guide').onclick = () => guide(true);
+$('back').onclick = () => guide(false);
 // 実写素材の読み込み（終わるまでスタートを待つ。失敗しても簡易表示で遊べる）
 let ratProto = null;
 {
@@ -495,6 +509,8 @@ let ratProto = null;
     .then(() => { btn.disabled = false; btn.textContent = 'スタート'; window.__ready = true; });
 }
 $('oBtn').addEventListener('click', () => {
+  $('overlay').classList.remove('home');
+  $('oBtn').blur();
   audio();
   try { if (isTouch && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch { /* 対応していない端末では画面を回して表示する */ }
   if (game.state === 'clear') startLevel(game.level + 1);
@@ -507,12 +523,11 @@ let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
   const raw = (now - last) / 1000, dt = Math.min(0.033, Math.max(0.001, raw)); last = now;
-  if (document.hidden) return;
+  if (document.hidden || game.state === 'title') return;
   if (raw < 0.25) adaptQuality(raw);
   document.body.classList.toggle('playing', game.state === 'play');
   if (game.state === 'play') { readInput(dt); step(dt); updateCamera(dt, false); }
   else {
-    if (game.state === 'title') { cat.model.group.position.set(cat.x, cat.y, cat.z); cat.model.group.rotation.y = cat.yaw; cat.model.update(dt, 0, {}); }
     updateCamera(dt, true);
   }
   updateHud(dt); drawMap();

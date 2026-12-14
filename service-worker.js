@@ -1,8 +1,9 @@
 // オフラインでも遊べるようにファイルをキャッシュする（通信できるときは常に最新版を取得）
-const CACHE = 'neko-chase-v5';
+const CACHE = 'neko-chase-v6';
 const FILES = [
   './',
   'index.html',
+  'src/ui.css', 'assets/mascot.png', 'assets/room.png',
   'manifest.json',
   'src/main.js',
   'src/world.js',

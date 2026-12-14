@@ -63,6 +63,7 @@
   #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
   body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
 </style>
+<link rel="stylesheet" href="src/ui.css">
 </head>
 <body>
 <div id="app">
@@ -79,11 +80,15 @@
   <button class="tb" id="bDash">ダッシュ</button>
   <button class="tb" id="bJump">ジャンプ</button>
 </div>
-<div id="overlay"><div id="panel">
-  <h1 id="oTitle">ねこハウスチェイス</h1>
+<div id="overlay" class="home">
+  <div class="art" aria-hidden="true"><img src="assets/mascot.png" alt=""></div><div id="panel">
+  <strong class="brand">✦　N E K O R I S　✦</strong>
+  <h1 id="oTitle">ねこハウス<br><em>チェイス</em></h1>
   <div id="oBody"></div>
   <button id="oBtn">スタート</button>
-  <p id="credit">3Dモデル：ネコ Erina eka syaharani／イヌ Flightyfelon／人 Iko Nia（CC BY 4.0）、家具・ネズミ・背景 Poly Haven（CC0）</p>
+  <button id="guide">あそびかた・クレジット</button>
+  <section id="info" hidden><button id="back">← もどる</button><div id="instructions"></div>
+  <p id="credit">3Dモデル：ネコ Erina eka syaharani／イヌ Flightyfelon／人 Iko Nia（CC BY 4.0）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
 </div></div>
 </div>
 <script type="module" src="./src/main.js"></script>
