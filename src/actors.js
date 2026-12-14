@@ -1,4 +1,5 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
+import { detailControl, dogCoat, mouseCoat, portraitSurface, whiskers } from './detail.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { rng } from './world.js';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
@@ -24,7 +25,8 @@ function part(geo, mat, parent, x, y, z, sx = 1, sy = sx, sz = sx) {
   if (f) {
     const sh = new THREE.InstancedMesh(geo, f.shell, f.layers);
     for (let i = 0; i < f.layers; i++) sh.setMatrixAt(i, IDENT);
-    sh.frustumCulled = false; sh.visible = furOn; shells.push(sh); m.add(sh);
+    sh.frustumCulled = false;
+    sh.visible = furOn; shells.push(sh); m.add(sh);
   }
   return m;
 }
@@ -207,12 +209,20 @@ export function buildMouse() {
 }
 export function animateMouse(m, dt, speed, turn = 0) {
   if (m.uni) {
-    const { stride, sniff, motion, steer } = m.uni;
+    const { stride, sniff, motion, steer, swing, breath } = m.uni;
     const blend = Math.min(1, dt * 8);
     motion.value += (Math.min(1, speed / 2) - motion.value) * blend;
     steer.value += (THREE.MathUtils.clamp(turn * 0.14, -1, 1) - steer.value) * blend;
     stride.value = (stride.value + dt * Math.PI * 2 * speed / 0.38) % (Math.PI * 2);
-    sniff.value = (sniff.value + dt * 9) % (Math.PI * 2);
+    sniff.value = (sniff.value + dt * 9) % (Math.PI * 4);
+    breath.value = (breath.value + dt * 7.6) % (Math.PI * 2);
+    // The tip trails the hips on turns and settles with a damped spring.
+    const force = (steer.value - swing.value) * 110 - m.tailSpeed * 13;
+    m.tailSpeed += force * dt;
+    swing.value += m.tailSpeed * dt;
+    m.whiskers.position.set(Math.sin(sniff.value*.5)*.0012*(1-motion.value),
+      (.0016 + Math.sin(sniff.value)*.0011)*(1-motion.value) + .0014*motion.value*Math.abs(Math.sin(stride.value)), 0);
+    m.whiskers.scale.x = 1 + .07 * Math.sin(sniff.value * 2);
     return;
   }
   m.t += dt * (1 + speed * 4);
@@ -322,7 +332,7 @@ export function buildMouseFrom(proto) {
   const g = new THREE.Group(), body = new THREE.Group(), m = proto.clone(true); g.add(body);
   const uni = {
     stride: { value: Math.random() * 2 * Math.PI }, sniff: { value: Math.random() * 2 * Math.PI },
-    motion: { value: 0 }, steer: { value: 0 },
+    motion: { value: 0 }, steer: { value: 0 }, swing: { value: 0 }, breath: { value: 0 },
   };
   m.scale.setScalar(1.9);
   m.position.z = 0.065;
@@ -330,16 +340,22 @@ export function buildMouseFrom(proto) {
 
   function deform(shader) {
     Object.assign(shader.uniforms, uni);
-    shader.vertexShader = `uniform float stride, sniff, motion, steer;
+    shader.vertexShader = `uniform float stride, sniff, motion, steer, swing, breath;
 ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      float tail = 1.0 - smoothstep(-0.107, -0.024, position.z);
+      float tail = 1.0 - smoothstep(-0.107, -0.034, position.z);
+      float chest = (1.0 - smoothstep(0.0, 0.024, abs(position.z + .004))) * smoothstep(.008,.020,position.y);
+      transformed.x *= 1.0 + .036 * chest * sin(breath);
+      transformed.y += .00056 * chest * sin(breath);
+      float ear = smoothstep(.024,.030,position.y) * smoothstep(.004,.008,abs(position.x))
+        * smoothstep(.011,.018,position.z);
+      transformed.z -= ear * (.0016 * motion + .0009 * pow(max(0.0,sin(breath)),10.0));
       float head = smoothstep(0.004, 0.041, position.z);
       float paw = (1.0 - smoothstep(0.004, 0.014, position.y))
         * smoothstep(0.005, 0.012, abs(position.x)) * (1.0 - tail);
       float beat = stride + (position.x < 0.0 ? 3.14159 : 0.0) + (position.z < 0.006 ? 3.14159 : 0.0);
       float lift = max(0.0, sin(beat));
       transformed.x += tail * (sin(stride + position.z * 26.0) * 0.005 * motion
-        + sin(sniff * 0.4 + position.z * 32.0) * 0.002 - steer * 0.023);
+        + sin(sniff * 0.4 + position.z * 32.0) * 0.002 + mix(steer, swing, tail) * 0.025);
       transformed.y += motion * (paw * lift * 0.003 + (1.0 - paw) * (1.0 - tail) * abs(sin(stride)) * 0.0014);
       transformed.z += paw * cos(beat) * motion * 0.003;
       transformed.y += head * (1.0 - motion) * (0.0016 + sin(sniff) * 0.0011);
@@ -351,13 +367,32 @@ export function buildMouseFrom(proto) {
     o.castShadow = o.receiveShadow = true;
     o.material = o.material.clone();
     o.material.normalScale.multiplyScalar(1.15);
-    o.material.onBeforeCompile = deform;
+    o.material.onBeforeCompile = (shader) => {
+      deform(shader);
+      shader.vertexShader = 'varying vec3 vMouse;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>', '#include <begin_vertex>\nvMouse = position;');
+      shader.fragmentShader = 'varying vec3 vMouse;\n' + shader.fragmentShader.replace(
+        '#include <opaque_fragment>', `
+        float rim = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 3.);
+        float ear = smoothstep(.024,.030,vMouse.y) * smoothstep(.004,.008,abs(vMouse.x)) * smoothstep(.011,.018,vMouse.z);
+        float coat = smoothstep(-.042,-.030,vMouse.z) * smoothstep(.005,.010,vMouse.y);
+        outgoingLight += vec3(.11,.081,.054)*rim*coat + vec3(.24,.068,.038)*ear*(.24+rim);
+        #include <opaque_fragment>`);
+    };
     o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
     o.customDepthMaterial.onBeforeCompile = deform;
   });
+  const coat = mouseCoat(m.getObjectByProperty('isMesh', true), deform);
+  m.add(coat);
+  const hairs = whiskers();
+  m.add(hairs);
+  const detail = detailControl(g, 2.1);
   return {
-    group: g, uni,
+    group: g, uni, whiskers: hairs, tailSpeed: 0, setDistance: detail.setDistance,
     dispose() {
+      coat.material.dispose();
+      hairs.geometry.dispose();
+      hairs.material.dispose();
       m.traverse((o) => {
         if (!o.isMesh) return;
         o.material.dispose();
@@ -421,6 +456,7 @@ function shadePeople(scene) {
       mat.color.setHex(peopleFabrics[mat.name]);
       mat.roughness = 0.93;
       if (cloth) {
+        if (mat.name === 'Material.001' || mat.name === 'Material.005') mat.map = cloth.shirt || null;
         mat.normalMap = cloth.nor_gl;
         mat.normalScale.set(0.28, 0.28);
       }
@@ -432,6 +468,7 @@ function shadePeople(scene) {
       else mat.color.setHex(0x201a16);
       mat.roughness = 0.29;
     }
+    portraitSurface(mat);
   });
 }
 
@@ -442,6 +479,7 @@ export function setCharacterModels(m) {
     if (m.dog) {
       const c = m.dog.animations[0], sub = (n, a, b) => THREE.AnimationUtils.subclip(c, n, Math.round(a * 60), Math.round(b * 60), 60);
       protos.dog = prep(m.dog.scene, { walk: sub('walk', 9.77, 11.16), idle: sub('idle', 5.75, 7.9), sit: sub('sit', 0.7, 5.1) }, 0.68);
+      dogCoat(m.dog.scene);
       protos.dog.soles = sampleSoleHeights(protos.dog);
     }
     if (m.people) {
@@ -467,6 +505,7 @@ export function setCharacterModels(m) {
 
 function spawn(proto, fur) {
   const root = cloneSkinned(proto.scene);
+  const furMeshes = [];
   if (proto.hide) root.getObjectByName(proto.hide).visible = false;
   let main = null;
   root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = !!proto.arm || !!proto.soles; o.frustumCulled = false; if (o.isSkinnedMesh && (!main || o.geometry.attributes.position.count > main.geometry.attributes.position.count)) main = o; } });
@@ -478,23 +517,42 @@ function spawn(proto, fur) {
         '#include <begin_vertex>\n vFurP = position; transformed += normalize(objectNormal) * furLen * furL;');
       sd.fragmentShader = 'uniform float furDensity; uniform float furL; varying vec3 vFurP;\n' + sd.fragmentShader.replace('#include <map_fragment>',
         `#include <map_fragment>
+         ${proto.soles ? `
+         if (vFurP.z > 2.31 && (vFurP.y < 4.08 || vFurP.z > 2.81 ||
+           length(vec3(abs(vFurP.x),vFurP.yz)-vec3(.236,4.478,2.388)) < .123)) discard;
+         if (diffuseColor.g < .055) discard;
+         diffuseColor.rgb *= vec3(.92,.79,.64);` : ''}
          vec3 fp = vFurP * furDensity; vec3 fc = floor(fp); vec3 ff = fract(fp) - 0.5;
          float rnd = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
          float hgt = 0.6 + 0.4 * rnd;
          if (furL > hgt || length(ff) > 0.86 * (1.0 - 0.72 * furL / hgt)) discard;
          diffuseColor.rgb *= mix(0.72, 1.12, furL) * (0.9 + 0.2 * rnd);`);
     };
-    mat.customProgramCacheKey = () => 'fur-skin';
+    mat.customProgramCacheKey = () => proto.soles ? 'fur-dog' : 'fur-skin';
     const sh = new THREE.SkinnedMesh(main.geometry, mat);
     sh.position.copy(main.position); sh.quaternion.copy(main.quaternion); sh.scale.copy(main.scale);
     main.parent.add(sh); sh.bind(main.skeleton, main.bindMatrix);
-    sh.frustumCulled = false; sh.visible = furOn; shells.push(sh);
+    sh.frustumCulled = false;
+    if (proto.soles) {
+      sh.userData.nearOnly = sh.userData.shell = true;
+      sh.morphTargetInfluences = main.morphTargetInfluences;
+      furMeshes.push(sh);
+    } else {
+      sh.visible = furOn;
+      shells.push(sh);
+    }
   }
   const inner = new THREE.Group(); inner.scale.setScalar(proto.s); inner.position.copy(proto.off); inner.add(root);
   const group = new THREE.Group(); group.add(inner);
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const k in proto.clips) { acts[k] = mixer.clipAction(proto.clips[k]); acts[k].play(); acts[k].setEffectiveWeight(k === 'walk' ? 1 : 0); }
-  return { group, inner, mixer, acts, w: {} };
+  const detail = detailControl(group, proto.arm ? 4.8 : 3.5);
+  return { group, inner, mixer, acts, w: {}, detail,
+    dispose() {
+      for (const sh of furMeshes) sh.material.dispose();
+      root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
+    },
+  };
 }
 const approach = (m, k, target, dt) => { m.w[k] = (m.w[k] ?? 0) + (target - (m.w[k] ?? 0)) * Math.min(1, dt * 8); m.acts[k].setEffectiveWeight(m.w[k]); };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -552,12 +610,13 @@ export function makeDog(i = 0) {
   if (!protos.dog) { const q = buildDog(i); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
   const m = spawn(protos.dog, { len: 0.006, density: 540, layers: 4 }), root = m.inner.children[0], dur = m.acts.walk.getClip().duration;
   const B = rig(m, root, { spine: 'Spine_03', chest: 'Chest_04', neck: 'Neck_05', head: 'Head_06', jaw: 'Jaw_07', ears: ['Ear.L_08', 'Ear.R_09'], tail: ['Tail1_017', 'Tail2_018', 'Tail3_019'] });
+  Object.assign(m.w, { walk: 0, sit: 0, idle: 1 });
   let T = Math.random() * 9, wag = 0, jaw = 0, look = 0, up = 0, pant = 0;
-  return { group: m.group, update(dt, sp, o = {}) {
+  return { group: m.group, setDistance: m.detail.setDistance, dispose: m.dispose, update(dt, sp, o = {}) {
     T += dt;
     const walk = Math.min(1, sp / 0.5), sit = o.rest ? 1 : 0, k = Math.min(1, dt * 8);
     approach(m, 'walk', walk, dt); approach(m, 'sit', (1 - walk) * sit, dt); approach(m, 'idle', (1 - walk) * (1 - sit), dt);
-    m.acts.walk.timeScale = Math.min(4.6, 0.6 + sp * 0.95);
+    m.acts.walk.timeScale = Math.min(4.6, sp * dur / 1.14);
     m.reset(); m.mixer.update(dt);
     wag += ((o.wag || o.alert ? 1 : 0.15) - wag) * k; look += ((o.look || 0) - look) * k; up += ((o.wag ? 1 : 0) - up) * k;
     jaw = o.bark ? 1 : Math.max(0, jaw - dt * 5);
@@ -567,8 +626,9 @@ export function makeDog(i = 0) {
     const phase = m.acts.walk.time / dur;
     const gait = phase * Math.PI * 2;
     pant += (run - pant) * k;
+    m.detail.expression(dt, Math.max(jaw, pant * (.8 + .18 * Math.sin(T * 19))));
     twist(B.jaw[0], root, 1, 0, 0, 0.42 * jaw + (0.085 + 0.028 * Math.sin(T * 19)) * pant);
-    for (const ear of B.ears) twist(ear, root, 1, 0, 0, 0.09 * run * Math.sin(gait * 2 - 0.8));
+    for (const ear of B.ears) twist(ear, root, 1, 0, 0, 0.12 * run * Math.sin(gait * 2 - 0.8) - .15 * wag);
     twist(B.chest[0], root, 1, 0, 0, 0.014 * Math.sin(T * 4.1) - 0.045 * run * Math.sin(gait * 2));
 
     const soles = protos.dog.soles;
@@ -585,14 +645,22 @@ export function makePerson(i = 0) {
   const p = protos.people[i % 2], m = spawn(p, null), root = m.inner.children[0], a = m.acts.walk, dur = a.getClip().duration; a.time = p.standT;
   const top = root.getObjectByName(p.arm);
   const B = rig(m, top, { spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/, arms: [/^mixamorigLeftArm_\d+$/, /^mixamorigRightArm_\d+$/], fore: [/^mixamorigLeftForeArm_\d+$/, /^mixamorigRightForeArm_\d+$/] });
+  const fingers = [];
+  top.traverse((o) => {
+    if (o.isBone && /RightHand(Index|Middle|Ring|Pinky)[12]_/.test(o.name)) fingers.push(o);
+  });
+  const originals = fingers.map((bone) => bone.quaternion.clone());
+  const bend = new THREE.Quaternion();
+  const axis = new THREE.Vector3(1, 0, 0);
   let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 0;
-  return { group: m.group, update(dt, sp, o = {}) {
+  return { group: m.group, setDistance: m.detail.setDistance, dispose: m.dispose, update(dt, sp, o = {}) {
     T += dt;
     if (sp > 0.1) a.timeScale = Math.min(2.4, sp / 1.25);
     else {
       const d = ((p.standT - a.time) % dur + dur) % dur;
       a.timeScale = d < 0.04 || d > dur - 0.04 ? 0 : Math.min(1, d / Math.max(dt, 0.001));
     }
+    fingers.forEach((bone, i) => bone.quaternion.copy(originals[i]));
     m.reset();
     m.mixer.update(dt);
     const k = Math.min(1, dt * 6);
@@ -601,7 +669,16 @@ export function makePerson(i = 0) {
     idle += ((sp < 0.1 ? 1 : 0) - idle) * k;
     look += ((o.look || 0) - look) * k;
 
+    m.detail.expression(dt, down);
+    bend.setFromAxisAngle(axis, 0.14 * down - 0.23 * reach);
+    fingers.forEach((finger, i) => {
+      originals[i].copy(finger.quaternion);
+      finger.quaternion.multiply(bend);
+    });
     const stride = a.time / dur * Math.PI * 2;
+    const turn = Math.min(1, sp / 1.25) * Math.sin(stride);
+    twist(B.spine2[0], root, 0, 1, 0, 0.042 * turn);
+    twist(B.head[0], root, 0, 1, 0, -0.032 * turn);
     twist(B.spine[0], root, 1, 0, 0, 0.11 * down + 0.18 * reach);
     twist(B.spine2[0], root, 1, 0, 0, 0.11 * reach + Math.sin(T * 1.5) * 0.014);
     // 追跡中は腕を振り、手が届く距離で片手を前に出す。

@@ -38,7 +38,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 | 人 | [Man Woman Walk](https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2) / Iko Nia | CC BY 4.0 |
 | 家具・観葉植物・ネズミ、床と壁のテクスチャ、窓の外の全天球写真 | [Poly Haven](https://polyhaven.com/) | CC0 |
 
-ネコ・イヌ・人のモデルは Objaverse データセット経由で取得し、大きさ・質感・動きの区間を調整して使っています。
+ネコ・イヌ・人のモデルは Objaverse データセット経由で取得し、大きさ・質感・動きの区間を調整して使っています。人とイヌはBlenderで形状を再加工し、表情の変形と遠距離用の簡略モデルを追加しています。ネズミはPoly Havenのモデルに毛・ヒゲ・しっぽの動きを加えました。
 読み込めなかった素材は、コードで生成した簡易版で表示されます。
 
 ## 構成

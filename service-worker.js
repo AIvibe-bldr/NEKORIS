@@ -1,5 +1,6 @@
 // オフラインでも遊べるようにファイルをキャッシュする（通信できるときは常に最新版を取得）
-const CACHE = 'neko-chase-v7';
+const PREFIX = 'nekoris-play-';
+const CACHE = PREFIX + 'realism-1';
 const FILES = [
   './',
   'index.html',
@@ -8,6 +9,8 @@ const FILES = [
   'src/main.js',
   'src/world.js',
   'src/actors.js',
+  'src/detail.js',
+  'assets/textures/shirt-weave.jpg',
   'vendor/BufferGeometryUtils.js',
   'vendor/GLTFLoader.js',
   'vendor/RoomEnvironment.js',
@@ -46,14 +49,19 @@ const FILES = [
   'assets/textures/painted_plaster_wall/painted_plaster_wall_nor_gl_1k.jpg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
   e.respondWith(
     fetch(e.request).then((r) => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
       return r;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then((r) => r || caches.match('index.html')))
+    }).catch(() => caches.open(CACHE).then(async (cache) => {
+      const hit = await cache.match(e.request, { ignoreSearch: true });
+      if (hit) return hit;
+      if (e.request.mode === 'navigate') return cache.match('index.html');
+      return Response.error();
+    }))
   );
 });
