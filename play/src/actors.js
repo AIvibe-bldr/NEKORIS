@@ -1,0 +1,614 @@
+// キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
+import * as THREE from '../vendor/three.module.min.js';
+import { rng } from './world.js';
+import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
+
+const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
+const SPH = new THREE.SphereGeometry(1, 24, 16);
+const capZ = (r, len) => { const g = new THREE.CapsuleGeometry(r, len, 6, 16); g.rotateX(Math.PI / 2); return g; };
+const capY = (r, len) => new THREE.CapsuleGeometry(r, len, 6, 14);
+
+function part(geo, mat, parent, x, y, z, sx = 1, sy = sx, sz = sx) {
+  const f = mat.userData.fur;
+  if (f) {                                   // 毛皮：拡縮を形状に焼き込み、毛の層（シェル）を重ねる
+    geo = (geo === SPH ? SPHZ : geo).clone().scale(sx, sy, sz);   // 球は縞が胴を一周する向きに
+    const n = geo.attributes.normal;
+    for (let i = 0; i < n.count; i++) {
+      const a = n.getX(i) / sx, b = n.getY(i) / sy, c = n.getZ(i) / sz, l = Math.hypot(a, b, c) || 1;
+      n.setXYZ(i, a / l, b / l, c / l);
+    }
+    sx = sy = sz = 1;
+  }
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z); m.scale.set(sx, sy, sz); m.castShadow = true; parent.add(m);
+  if (f) {
+    const sh = new THREE.InstancedMesh(geo, f.shell, f.layers);
+    for (let i = 0; i < f.layers; i++) sh.setMatrixAt(i, IDENT);
+    sh.frustumCulled = false; sh.visible = furOn; shells.push(sh); m.add(sh);
+  }
+  return m;
+}
+const IDENT = new THREE.Matrix4(), SPHZ = SPH.clone().rotateX(Math.PI / 2), shells = [];
+let furOn = true;
+/** 毛の層の表示切り替え（重い端末では消す） */
+export function setFur(on) { furOn = on; for (const s of shells) s.visible = on; }
+
+/** 毛皮マテリアル。毛の1本1本を、外側へ少しずつ膨らませた半透明の層で表現する */
+function furMat(map, color, len, density, layers = 12) {
+  const base = std(color, { map });
+  base.color.multiplyScalar(0.7);            // 地肌は暗め
+  const shell = std(color, { map, roughness: 1 });
+  shell.onBeforeCompile = (sd) => {
+    sd.uniforms.furLen = { value: len }; sd.uniforms.furLayers = { value: layers }; sd.uniforms.furDensity = { value: density };
+    sd.vertexShader = 'uniform float furLen; uniform float furLayers; varying vec3 vFurP; varying float vFurL;\n' + sd.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       vFurL = (float(gl_InstanceID) + 1.0) / furLayers; vFurP = position;
+       transformed += normalize(objectNormal) * furLen * vFurL + vec3(0.0, -0.45, -0.75) * furLen * vFurL * vFurL;`);
+    sd.fragmentShader = 'uniform float furDensity; varying vec3 vFurP; varying float vFurL;\n' + sd.fragmentShader.replace('#include <map_fragment>',
+      `#include <map_fragment>
+       vec3 fp = vFurP * furDensity; vec3 fc = floor(fp); vec3 ff = fract(fp) - 0.5;
+       float rnd = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+       float hgt = 0.6 + 0.4 * rnd;
+       if (vFurL > hgt || length(ff) > 0.86 * (1.0 - 0.72 * vFurL / hgt)) discard;
+       diffuseColor.rgb *= mix(0.64, 1.15, vFurL) * (0.86 + 0.28 * rnd);`);
+  };
+  shell.customProgramCacheKey = () => 'fur-shell';
+  base.userData.fur = { shell, layers };
+  return base;
+}
+
+function furTex(base, stripe, seed, n = 16, alpha = 0.5) {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d'), R = rng(seed);
+  g.fillStyle = base; g.fillRect(0, 0, 128, 128);
+  g.strokeStyle = stripe; g.lineCap = 'round';
+  for (let i = 0; i < n; i++) {           // 胴をぐるっと回る縞
+    g.globalAlpha = alpha * (0.6 + R() * 0.6); g.lineWidth = 2.5 + R() * 5;
+    const y = ((i + 0.5) / n) * 128 + R() * 4 - 2;
+    g.beginPath(); g.moveTo(-5, y); g.bezierCurveTo(40, y + R() * 12 - 6, 90, y + R() * 12 - 6, 133, y); g.stroke();
+  }
+  g.globalAlpha = 1;
+  for (let k = 0; k < 1800; k++) { g.fillStyle = `rgba(${R() < 0.5 ? '0,0,0' : '255,255,255'},.06)`; g.fillRect(R() * 128, R() * 128, 3, 1.5); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+
+/** 四つ足の動物（+z向き、原点は足元） */
+function buildQuad(p) {
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const { fur, belly } = p, br = p.bodyR, hl = p.bodyLen / 2, hr = p.headR;
+  const hipY = p.legLen + p.legR * 1.2, by = hipY + br * 0.55;
+  part(capZ(br, p.bodyLen), fur, body, 0, by, 0, 0.92, 1, 1);
+  part(SPH, fur, body, 0, by + br * 0.05, hl * 0.95, br * 1.02, br * 1.06, br * 1.0);
+  part(SPH, fur, body, 0, by, -hl, br * 1.0, br * 1.04, br * 1.02);
+  part(SPH, belly, body, 0, by - br * 0.28, hl * 0.75, br * 0.72, br * 0.8, br * 0.95);
+
+  const head = new THREE.Group();
+  head.position.set(0, by + br * p.neckUp, hl + br * 0.55 + hr * 0.75); body.add(head);
+  const neck = part(capZ(hr * 0.72, br * 0.9), fur, body, 0, by + br * p.neckUp * 0.55, hl + br * 0.45);
+  neck.rotation.x = -0.75;
+  part(SPH, fur, head, 0, 0, 0, hr, hr * 0.92, hr * 0.98);
+  part(SPH, belly, head, 0, -hr * 0.28, hr * 0.7 + p.snout / 2, hr * 0.5, hr * 0.42, hr * 0.42 + p.snout / 2);
+  part(SPH, fur, head, 0, -hr * 0.05, hr * 0.55 + p.snout * 0.35, hr * 0.42, hr * 0.38, hr * 0.5 + p.snout * 0.4);
+  const noseM = std(p.nose, { roughness: 0.4 });
+  part(SPH, noseM, head, 0, -hr * 0.14, hr * 1.1 + p.snout, hr * 0.13, hr * 0.1, hr * 0.09);
+  const eyeM = std(p.eye, { roughness: 0.1, emissive: p.eye, emissiveIntensity: 0.25 }), black = std(0x050505, { roughness: 0.15 });
+  for (const s of [-1, 1]) {
+    part(SPH, eyeM, head, s * hr * 0.42, hr * 0.16, hr * 0.74, hr * 0.21);
+    part(SPH, black, head, s * hr * 0.45, hr * 0.16, hr * 0.9, hr * p.pupil[0], hr * p.pupil[1], hr * 0.07);
+    if (p.ear === 'cat') {
+      const e = part(new THREE.ConeGeometry(hr * 0.4, hr * 0.8, 4), p.earFur, head, s * hr * 0.55, hr * 0.9, -hr * 0.05);
+      e.rotation.set(-0.1, Math.PI / 4, -s * 0.28);
+      const ei = part(new THREE.ConeGeometry(hr * 0.26, hr * 0.56, 4), std(0xe9a9a0), head, s * hr * 0.54, hr * 0.86, hr * 0.03);
+      ei.rotation.copy(e.rotation); ei.castShadow = false;
+      for (let k = -1; k <= 1; k++) {
+        const w = part(new THREE.CylinderGeometry(0.0012, 0.0006, hr * 1.3, 4), std(0xffffff), head, s * hr * 1.0, -hr * 0.25 + k * hr * 0.06, hr * 0.85);
+        w.rotation.set(0, s * -0.35, Math.PI / 2 + s * k * 0.16); w.castShadow = false;
+      }
+    } else {
+      const e = part(SPH, p.earMat, head, s * hr * 0.88, hr * 0.2, -hr * 0.1, hr * 0.2, hr * 0.62, hr * 0.42);
+      e.rotation.z = s * 0.3;
+    }
+  }
+  if (p.collar) { const c = part(new THREE.TorusGeometry(hr * 0.75, hr * 0.1, 8, 20), std(p.collar, { roughness: 0.5 }), body, 0, by + br * p.neckUp * 0.5, hl + br * 0.42); c.rotation.x = 0.8; }
+
+  const legs = [];
+  for (const [sx, sz] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+    const L = new THREE.Group(); L.position.set(sx * br * 0.55, hipY, sz * hl * 0.92); body.add(L);
+    part(capY(p.legR * (sz < 0 ? 1.15 : 1), p.legLen * 0.8), fur, L, 0, -p.legLen * 0.45, 0);
+    if (sz < 0) part(SPH, fur, L, 0, -p.legLen * 0.05, 0, p.legR * 1.9, p.legLen * 0.45, p.legR * 2.4);
+    part(SPH, belly, L, 0, -p.legLen, p.legR * 0.5, p.legR * 1.25, p.legR * 0.8, p.legR * 1.7);
+    legs.push(L);
+  }
+  const tail = []; let parent = body;
+  const n = 7, sl = p.tailLen / n;
+  for (let i = 0; i < n; i++) {
+    const s = new THREE.Group();
+    if (i === 0) s.position.set(0, by + br * 0.5, -hl - br * 0.7); else s.position.set(0, 0, -sl);
+    part(capZ(p.tailR * (1 - i * 0.07), sl), fur, s, 0, 0, -sl / 2);
+    parent.add(s); parent = s; tail.push(s);
+  }
+  return { group: g, body, head, legs, tail, phase: 0, t: Math.random() * 10, p, headY: head.position.y };
+}
+
+export function buildCat() {
+  const map = furTex('#d98a3d', '#8a4a18', 5, 9), fur = furMat(map, 0xffffff, 0.013, 520);
+  return buildQuad({ earFur: std(0xffffff, { map }),
+    bodyR: 0.075, bodyLen: 0.24, legLen: 0.145, legR: 0.02, headR: 0.075, snout: 0.012, neckUp: 0.9,
+    tailLen: 0.34, tailR: 0.017, fur, belly: furMat(null, 0xf6efe4, 0.009, 520, 8), nose: 0xd98080, eye: 0xa8d848, pupil: [0.06, 0.17],
+    ear: 'cat', stride: 9, tailCurl: 0.11, tailBase: 0.45, collar: 0x2f6fd0,
+  });
+}
+
+export function buildDog(i = 0) {
+  const tones = [['#a8743e', '#6f4420', 0x5a3a20], ['#3a3a3c', '#151515', 0x1c1c1c]][i % 2];
+  const fur = furMat(furTex(tones[0], tones[1], 12 + i, 4, 0.14), 0xffffff, 0.02, 330);
+  return buildQuad({
+    bodyR: 0.15, bodyLen: 0.48, legLen: 0.33, legR: 0.04, headR: 0.12, snout: 0.1, neckUp: 1.25,
+    tailLen: 0.36, tailR: 0.028, fur, belly: furMat(null, 0xead9bf, 0.014, 330, 8), nose: 0x111111, eye: 0x3a2412, pupil: [0.13, 0.13],
+    ear: 'dog', earMat: furMat(null, tones[2], 0.012, 330, 8), stride: 4.6, tailCurl: 0.1, tailBase: 0.8, collar: 0xb5302a,
+  });
+}
+
+/** 四つ足のアニメーション。speed[m/s]、o.run で全力疾走、o.air で空中 */
+export function animateQuad(m, dt, speed, o = {}) {
+  m.t += dt; m.phase += dt * speed * m.p.stride;
+  const ph = m.phase, a = Math.min(1, speed / 1.2) * (o.run ? 0.95 : 0.6), L = m.legs;
+  if (o.air) {
+    const k = Math.min(1, dt * 14);
+    L[0].rotation.x += (-1.0 - L[0].rotation.x) * k; L[1].rotation.x += (-1.0 - L[1].rotation.x) * k;
+    L[2].rotation.x += (0.9 - L[2].rotation.x) * k; L[3].rotation.x += (0.9 - L[3].rotation.x) * k;
+    m.body.rotation.x += (Math.max(-0.5, Math.min(0.5, -(o.vy || 0) * 0.07)) - m.body.rotation.x) * k;
+    m.body.position.y = 0;
+  } else {
+    if (o.run) {
+      L[0].rotation.x = Math.sin(ph) * a; L[1].rotation.x = Math.sin(ph + 0.5) * a;
+      L[2].rotation.x = Math.sin(ph + 2.6) * a; L[3].rotation.x = Math.sin(ph + 3.1) * a;
+      m.body.rotation.x = Math.sin(ph + 0.8) * 0.09 * a;
+      m.body.position.y = (0.5 + 0.5 * Math.sin(ph + 1.2)) * m.p.bodyR * 0.3 * a;
+    } else {
+      L[0].rotation.x = L[3].rotation.x = Math.sin(ph) * a;
+      L[1].rotation.x = L[2].rotation.x = Math.sin(ph + Math.PI) * a;
+      m.body.rotation.x *= 0.8;
+      m.body.position.y = Math.abs(Math.sin(ph)) * m.p.bodyR * 0.08 * a;
+    }
+  }
+  const still = speed < 0.1 && !o.air;
+  m.head.rotation.y = still ? Math.sin(m.t * 0.6) * 0.35 : m.head.rotation.y * 0.9;
+  m.head.rotation.x = o.alert ? -0.25 : Math.sin(m.t * 0.9) * 0.04;
+  const wag = o.wag ? 1 : 0;
+  for (let i = 0; i < m.tail.length; i++) {
+    const s = m.tail[i];
+    s.rotation.x = (i === 0 ? m.p.tailBase + (o.run ? -m.p.tailBase : 0) : m.p.tailCurl * (o.run ? 0.25 : 1));
+    s.rotation.y = Math.sin(m.t * (2 + wag * 12) - i * 0.7) * (0.12 + wag * 0.25) + (o.run ? Math.sin(ph - i) * 0.08 : 0);
+  }
+}
+
+export function buildMouse() {
+  const g = new THREE.Group(), s = 1.6;
+  const grey = std(0x8c8780), pink = std(0xe2a39a, { roughness: 0.6 }), black = std(0x050505, { roughness: 0.2 });
+  const body = new THREE.Group(); g.add(body); body.scale.setScalar(s);
+  part(SPH, grey, body, 0, 0.028, 0, 0.027, 0.026, 0.048);
+  part(SPH, grey, body, 0, 0.03, 0.046, 0.019, 0.018, 0.03);
+  part(SPH, pink, body, 0, 0.027, 0.076, 0.005);
+  for (const sx of [-1, 1]) {
+    part(SPH, pink, body, sx * 0.017, 0.05, 0.036, 0.012, 0.012, 0.004);
+    part(SPH, black, body, sx * 0.011, 0.038, 0.062, 0.0038);
+    part(SPH, pink, body, sx * 0.016, 0.004, 0.03, 0.006, 0.004, 0.01);
+    part(SPH, pink, body, sx * 0.018, 0.004, -0.028, 0.006, 0.004, 0.012);
+  }
+  const tail = []; let parent = body;
+  for (let i = 0; i < 6; i++) {
+    const t = new THREE.Group(); t.position.set(0, i ? 0 : 0.02, i ? -0.018 : -0.044);
+    part(capZ(0.0032 - i * 0.0004, 0.018), pink, t, 0, 0, -0.009);
+    parent.add(t); parent = t; tail.push(t);
+  }
+  return { group: g, body, tail, t: Math.random() * 10 };
+}
+export function animateMouse(m, dt, speed, turn = 0) {
+  if (m.uni) {
+    const { stride, sniff, motion, steer } = m.uni;
+    const blend = Math.min(1, dt * 8);
+    motion.value += (Math.min(1, speed / 2) - motion.value) * blend;
+    steer.value += (THREE.MathUtils.clamp(turn * 0.14, -1, 1) - steer.value) * blend;
+    stride.value = (stride.value + dt * Math.PI * 2 * speed / 0.38) % (Math.PI * 2);
+    sniff.value = (sniff.value + dt * 9) % (Math.PI * 2);
+    return;
+  }
+  m.t += dt * (1 + speed * 4);
+  m.body.position.y = speed > 0.1 ? Math.abs(Math.sin(m.t * 4)) * 0.006 : 0;
+  m.body.rotation.x = speed < 0.1 ? -0.25 - Math.sin(m.t * 3) * 0.05 : 0;   // 止まると後ろ足で立って匂いをかぐ
+  for (let i = 0; i < m.tail.length; i++) { m.tail[i].rotation.y = Math.sin(m.t * 2.2 - i * 0.8) * 0.22; m.tail[i].rotation.x = i === 0 ? 0.2 : -0.04; }
+}
+
+let cloth = null;
+/** 服に使う実写の布テクスチャを設定する */
+export function setCloth(c) { cloth = c && c.nor_gl ? c : null; }
+
+export function buildPerson(i = 0) {
+  const v = [
+    { shirt: 0x3f6f9f, pants: 0x2b3345, hair: 0x2a1c12, skin: 0xe3b28f, shoe: 0x8a8f96, s: 1.0 },
+    { shirt: 0xc9606a, pants: 0x6b6258, hair: 0x4a2a16, skin: 0xedc3a4, shoe: 0xd8c7b0, s: 0.93, long: true },
+    { shirt: 0x5f8f5a, pants: 0x3a4a5f, hair: 0x15110f, skin: 0xd9a57f, shoe: 0x444444, s: 0.97 },
+  ][i % 3];
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body); g.scale.setScalar(v.s);
+  const shirt = std(v.shirt), pants = std(v.pants);
+  if (cloth) {                                   // ズボンはデニム、シャツは織り目だけ借りる
+    pants.map = cloth.diff || null; pants.normalMap = cloth.nor_gl; pants.color.set(v.pants).lerp(new THREE.Color(0xffffff), 0.45);
+    shirt.normalMap = cloth.nor_gl; shirt.normalScale = new THREE.Vector2(0.6, 0.6);
+  }
+  const skin = std(v.skin, { roughness: 0.7 }), hair = std(v.hair, { roughness: 0.8 }), shoe = std(v.shoe, { roughness: 0.8 });
+  part(capY(0.15, 0.36), shirt, body, 0, 1.2, 0, 1.12, 1, 0.76);
+  part(SPH, pants, body, 0, 0.96, 0, 0.175, 0.14, 0.125);
+  part(capY(0.045, 0.06), skin, body, 0, 1.56, 0);
+  const head = new THREE.Group(); head.position.set(0, 1.68, 0.01); body.add(head);
+  part(SPH, skin, head, 0, 0, 0, 0.1, 0.12, 0.108);
+  part(new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), hair, head, 0, 0.012, -0.012, 0.108, 0.124, 0.116);
+  if (v.long) part(SPH, hair, head, 0, -0.08, -0.06, 0.1, 0.16, 0.07);
+  part(SPH, skin, head, 0, -0.01, 0.105, 0.014, 0.02, 0.016);
+  const dark = std(0x1a1210, { roughness: 0.3 });
+  for (const s of [-1, 1]) { part(SPH, dark, head, s * 0.036, 0.012, 0.098, 0.011, 0.008, 0.006); part(SPH, skin, head, s * 0.1, -0.005, 0, 0.015, 0.028, 0.02); }
+  const legs = [], knees = [], arms = [], elbows = [];
+  for (const s of [-1, 1]) {
+    const L = new THREE.Group(); L.position.set(s * 0.088, 0.93, 0); body.add(L);
+    part(capY(0.072, 0.3), pants, L, 0, -0.2, 0);
+    const K = new THREE.Group(); K.position.y = -0.44; L.add(K);
+    part(capY(0.056, 0.3), pants, K, 0, -0.2, 0);
+    part(SPH, shoe, K, 0, -0.45, 0.045, 0.052, 0.038, 0.115);
+    legs.push(L); knees.push(K);
+    const A = new THREE.Group(); A.position.set(s * 0.205, 1.44, 0); A.rotation.z = s * 0.07; body.add(A);
+    part(capY(0.046, 0.22), shirt, A, 0, -0.14, 0);
+    const E = new THREE.Group(); E.position.y = -0.29; A.add(E);
+    part(capY(0.038, 0.2), skin, E, 0, -0.13, 0);
+    part(SPH, skin, E, 0, -0.29, 0, 0.042, 0.052, 0.03);
+    arms.push(A); elbows.push(E);
+  }
+  return { group: g, body, head, legs, knees, arms, elbows, phase: Math.random() * 6, t: 0 };
+}
+export function animatePerson(m, dt, speed, chase) {
+  m.t += dt; m.phase += dt * speed * 3.4;
+  const ph = m.phase, a = Math.min(1, speed / 1.0) * (chase ? 0.75 : 0.5), k = Math.min(1, dt * 8);
+  for (let i = 0; i < 2; i++) {
+    const s = Math.sin(ph + i * Math.PI);
+    m.legs[i].rotation.x = s * a;
+    m.knees[i].rotation.x = Math.max(0, Math.sin(ph + i * Math.PI + 1.3)) * a * 1.5;
+    const armT = chase ? -1.15 + s * 0.1 : -s * a * 0.75;
+    m.arms[i].rotation.x += (armT - m.arms[i].rotation.x) * k;
+    m.elbows[i].rotation.x += ((chase ? -0.5 : -0.2 - a * 0.3) - m.elbows[i].rotation.x) * k;
+  }
+  m.body.rotation.x += ((chase ? 0.32 : 0.02) - m.body.rotation.x) * k;
+  m.body.position.y = Math.abs(Math.cos(ph)) * 0.02 * a - (chase ? 0.06 : 0);
+  m.head.rotation.x = chase ? 0.25 : Math.sin(m.t * 0.5) * 0.05;
+  m.head.rotation.y = speed < 0.1 ? Math.sin(m.t * 0.4) * 0.5 : 0;
+}
+
+export function buildVacuum() {
+  const g = new THREE.Group();
+  const b = part(new THREE.CylinderGeometry(0.17, 0.17, 0.075, 32), std(0x1d1f22, { roughness: 0.3, metalness: 0.4 }), g, 0, 0.05, 0);
+  b.receiveShadow = true;
+  part(new THREE.CylinderGeometry(0.06, 0.06, 0.012, 24), std(0x4a4d52, { roughness: 0.3, metalness: 0.7 }), g, 0, 0.093, 0);
+  part(SPH, std(0x30ff70, { emissive: 0x30ff70, emissiveIntensity: 3 }), g, 0, 0.09, 0.12, 0.012, 0.006, 0.012).castShadow = false;
+  return g;
+}
+
+/** 頭上の「！」マーク */
+export function makeAlert() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = '#e8362a'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
+  g.fillStyle = '#fff'; g.font = 'bold 46px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 32, 35);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, toneMapped: false }));
+  s.scale.setScalar(0.28); s.visible = false; s.renderOrder = 10;
+  return s;
+}
+
+/** 足元の丸い影 */
+let blobTex = null;
+export function makeBlob(r, opacity = 0.42) {
+  if (!blobTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 64;
+    const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.55, 'rgba(0,0,0,.55)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64); blobTex = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(r * 2, r * 2), new THREE.MeshBasicMaterial({ map: blobTex, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.renderOrder = 2;
+  return m;
+}
+
+/** 実写スキャンのネズミから個体を作る。骨が無いので、しっぽと体の動きは頂点シェーダーで付ける */
+export function buildMouseFrom(proto) {
+  const g = new THREE.Group(), body = new THREE.Group(), m = proto.clone(true); g.add(body);
+  const uni = {
+    stride: { value: Math.random() * 2 * Math.PI }, sniff: { value: Math.random() * 2 * Math.PI },
+    motion: { value: 0 }, steer: { value: 0 },
+  };
+  m.scale.setScalar(1.9);
+  m.position.z = 0.065;
+  body.add(m);
+
+  function deform(shader) {
+    Object.assign(shader.uniforms, uni);
+    shader.vertexShader = `uniform float stride, sniff, motion, steer;
+` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      float tail = 1.0 - smoothstep(-0.107, -0.024, position.z);
+      float head = smoothstep(0.004, 0.041, position.z);
+      float paw = (1.0 - smoothstep(0.004, 0.014, position.y))
+        * smoothstep(0.005, 0.012, abs(position.x)) * (1.0 - tail);
+      float beat = stride + (position.x < 0.0 ? 3.14159 : 0.0) + (position.z < 0.006 ? 3.14159 : 0.0);
+      float lift = max(0.0, sin(beat));
+      transformed.x += tail * (sin(stride + position.z * 26.0) * 0.005 * motion
+        + sin(sniff * 0.4 + position.z * 32.0) * 0.002 - steer * 0.023);
+      transformed.y += motion * (paw * lift * 0.003 + (1.0 - paw) * (1.0 - tail) * abs(sin(stride)) * 0.0014);
+      transformed.z += paw * cos(beat) * motion * 0.003;
+      transformed.y += head * (1.0 - motion) * (0.0016 + sin(sniff) * 0.0011);
+      transformed.x += head * (1.0 - motion) * sin(sniff * 0.5) * 0.0012;
+    `);
+  }
+  m.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    o.material = o.material.clone();
+    o.material.normalScale.multiplyScalar(1.15);
+    o.material.onBeforeCompile = deform;
+    o.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+    o.customDepthMaterial.onBeforeCompile = deform;
+  });
+  return {
+    group: g, uni,
+    dispose() {
+      m.traverse((o) => {
+        if (!o.isMesh) return;
+        o.material.dispose();
+        o.customDepthMaterial.dispose();
+      });
+    },
+  };
+}
+
+// ───────────── 骨格アニメーション付きのリアルなモデル（ネコ・イヌ・人） ─────────────
+const protos = {};
+const _box = new THREE.Box3(), _v = new THREE.Vector3(), _c = new THREE.Vector3();
+
+/** モデルを歩行ポーズで測り、足元を原点・指定の高さになるよう正規化する */
+function prep(scene, clips, height, under) {
+  const top = under ? scene.getObjectByName(under) : scene;
+  const mixer = new THREE.AnimationMixer(scene), a = mixer.clipAction(clips.walk);
+  a.play(); mixer.setTime(clips.walk.duration * 0.25); scene.updateMatrixWorld(true);
+  _box.makeEmpty();
+  top.traverse((o) => { if (o.isSkinnedMesh) { o.computeBoundingBox(); _box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); } });
+  mixer.stopAllAction(); mixer.uncacheRoot(scene);
+  _box.getSize(_v); _box.getCenter(_c);
+  const s = height / _v.y;
+  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.emissiveMap = null; if (m.emissive) m.emissive.set(0); m.metalness = 0; m.metalnessMap = null; m.roughness = Math.max(m.roughness, 0.75); } });
+  return { scene, clips, s, off: new THREE.Vector3(-_c.x * s, -_box.min.y * s, -_c.z * s) };
+}
+
+// 歩行クリップの足裏の高さを先に測り、再生中は補間だけで床との隙間を補正する。
+function sampleSoleHeights(proto) {
+  const mixer = new THREE.AnimationMixer(proto.scene);
+  const walk = proto.clips.walk;
+  mixer.clipAction(walk).play();
+  const meshes = [];
+  proto.scene.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'Doggo_Base') meshes.push(o); });
+  const heights = Array.from({ length: 24 }, (_, i) => {
+    mixer.setTime(walk.duration * i / 24);
+    proto.scene.updateMatrixWorld(true);
+    let height = Infinity;
+    for (const mesh of meshes) {
+      mesh.computeBoundingBox();
+      height = Math.min(height, mesh.boundingBox.clone().applyMatrix4(mesh.matrixWorld).min.y);
+    }
+    return Number.isFinite(height) ? height * proto.s + proto.off.y : 0;
+  });
+  mixer.stopAllAction();
+  mixer.uncacheRoot(proto.scene);
+  return heights;
+}
+
+const peopleFabrics = {
+  'Material.001': 0x96a69a, 'Material.005': 0xc9c7b8, 'Material.003': 0x38333c, 'Material.006': 0x29262a,
+};
+const SCLERA = new Set(['material', 'Eye.004']);
+const SKIN = new Set(['Material.004', 'Material.008', 'Material.007', 'Material.010']);
+
+function shadePeople(scene) {
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    const mat = o.material;
+    if (peopleFabrics[mat.name]) {
+      mat.color.setHex(peopleFabrics[mat.name]);
+      mat.roughness = 0.93;
+      if (cloth) {
+        mat.normalMap = cloth.nor_gl;
+        mat.normalScale.set(0.28, 0.28);
+      }
+    } else if (SKIN.has(mat.name)) {
+      mat.color.lerp(new THREE.Color(0xc98e76), 0.3);
+      mat.roughness = 0.59;
+    } else if (SCLERA.has(mat.name) || mat.name.startsWith('EyeBlack')) {
+      if (SCLERA.has(mat.name)) mat.color.setHex(0xd6cfc5);
+      else mat.color.setHex(0x201a16);
+      mat.roughness = 0.29;
+    }
+  });
+}
+
+/** 読み込んだモデルを登録する（無ければコード生成の簡易モデルを使う） */
+export function setCharacterModels(m) {
+  try {
+    if (m.cat) protos.cat = prep(m.cat.scene, { walk: m.cat.animations[0] }, 0.31);
+    if (m.dog) {
+      const c = m.dog.animations[0], sub = (n, a, b) => THREE.AnimationUtils.subclip(c, n, Math.round(a * 60), Math.round(b * 60), 60);
+      protos.dog = prep(m.dog.scene, { walk: sub('walk', 9.77, 11.16), idle: sub('idle', 5.75, 7.9), sit: sub('sit', 0.7, 5.1) }, 0.68);
+      protos.dog.soles = sampleSoleHeights(protos.dog);
+    }
+    if (m.people) {
+      const sc = m.people.scene, clip = m.people.animations[0], arms = ['Armature_175', 'Armature__94'];
+      protos.people = arms.map((name, i) => {
+        const arm = sc.getObjectByName(name), names = new Set(); arm.traverse((o) => names.add(o.name));
+        const walk = new THREE.AnimationClip('walk' + i, clip.duration, clip.tracks.filter((t) => names.has(t.name.slice(0, t.name.lastIndexOf('.')))));
+        const p = prep(sc, { walk }, i ? 1.63 : 1.76, name); p.hide = arms[1 - i]; p.arm = name;
+        // 立ち止まるときのポーズ：両足が一番そろう瞬間
+        let L = null, R = null; arm.traverse((o) => { if (o.isBone && /LeftFoot/.test(o.name) && !L) L = o; if (o.isBone && /RightFoot/.test(o.name) && !R) R = o; });
+        const mixer = new THREE.AnimationMixer(sc); mixer.clipAction(walk).play(); let best = 1e9; p.standT = 0;
+        for (let k = 0; k < 30 && L && R; k++) {
+          mixer.setTime((clip.duration * k) / 30); sc.updateMatrixWorld(true);
+          const d = L.getWorldPosition(_v).distanceTo(R.getWorldPosition(_c)); if (d < best) { best = d; p.standT = (clip.duration * k) / 30; }
+        }
+        mixer.stopAllAction(); mixer.uncacheRoot(sc);
+        return p;
+      });
+      shadePeople(sc);
+    }
+  } catch (e) { console.warn('character models unavailable', e); }
+}
+
+function spawn(proto, fur) {
+  const root = cloneSkinned(proto.scene);
+  if (proto.hide) root.getObjectByName(proto.hide).visible = false;
+  let main = null;
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = !!proto.arm || !!proto.soles; o.frustumCulled = false; if (o.isSkinnedMesh && (!main || o.geometry.attributes.position.count > main.geometry.attributes.position.count)) main = o; } });
+  if (fur && main) for (let i = 0; i < fur.layers; i++) {            // 毛の層を骨格つきで重ねる
+    const mat = main.material.clone(), layer = (i + 1) / fur.layers;
+    mat.onBeforeCompile = (sd) => {
+      sd.uniforms.furLen = { value: fur.len / proto.s }; sd.uniforms.furL = { value: layer }; sd.uniforms.furDensity = { value: fur.density * proto.s };
+      sd.vertexShader = 'uniform float furLen; uniform float furL; varying vec3 vFurP;\n' + sd.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n vFurP = position; transformed += normalize(objectNormal) * furLen * furL;');
+      sd.fragmentShader = 'uniform float furDensity; uniform float furL; varying vec3 vFurP;\n' + sd.fragmentShader.replace('#include <map_fragment>',
+        `#include <map_fragment>
+         vec3 fp = vFurP * furDensity; vec3 fc = floor(fp); vec3 ff = fract(fp) - 0.5;
+         float rnd = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+         float hgt = 0.6 + 0.4 * rnd;
+         if (furL > hgt || length(ff) > 0.86 * (1.0 - 0.72 * furL / hgt)) discard;
+         diffuseColor.rgb *= mix(0.72, 1.12, furL) * (0.9 + 0.2 * rnd);`);
+    };
+    mat.customProgramCacheKey = () => 'fur-skin';
+    const sh = new THREE.SkinnedMesh(main.geometry, mat);
+    sh.position.copy(main.position); sh.quaternion.copy(main.quaternion); sh.scale.copy(main.scale);
+    main.parent.add(sh); sh.bind(main.skeleton, main.bindMatrix);
+    sh.frustumCulled = false; sh.visible = furOn; shells.push(sh);
+  }
+  const inner = new THREE.Group(); inner.scale.setScalar(proto.s); inner.position.copy(proto.off); inner.add(root);
+  const group = new THREE.Group(); group.add(inner);
+  const mixer = new THREE.AnimationMixer(root), acts = {};
+  for (const k in proto.clips) { acts[k] = mixer.clipAction(proto.clips[k]); acts[k].play(); acts[k].setEffectiveWeight(k === 'walk' ? 1 : 0); }
+  return { group, inner, mixer, acts, w: {} };
+}
+const approach = (m, k, target, dt) => { m.w[k] = (m.w[k] ?? 0) + (target - (m.w[k] ?? 0)) * Math.min(1, dt * 8); m.acts[k].setEffectiveWeight(m.w[k]); };
+const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+// 骨を、モデル全体の向き（x:左右 / y:上 / z:前）を基準に追加で回す。素材に無い動きを足すのに使う
+const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _ax = new THREE.Vector3();
+function twist(bone, root, ax, ay, az, angle) {
+  if (!bone || !angle) return;
+  _qp.identity(); const chain = [];
+  for (let o = bone.parent; o && o !== root; o = o.parent) chain.push(o);
+  for (let i = chain.length - 1; i >= 0; i--) _qp.multiply(chain[i].quaternion);
+  _q.setFromAxisAngle(_ax.set(ax, ay, az), angle);
+  bone.quaternion.premultiply(_qp).premultiply(_q).premultiply(_qp.invert());
+}
+/** 名前（正規表現も可）で骨を集め、毎フレーム元の姿勢に戻せるようにする */
+function rig(m, top, map) {
+  const B = {}, all = [];
+  for (const k in map) {
+    B[k] = [].concat(map[k]).map((n) => { let f = null; top.traverse((o) => { if (!f && o.isBone && (n instanceof RegExp ? n.test(o.name) : o.name === n)) f = o; }); return f; }).filter(Boolean);
+    for (const bn of B[k]) { bn.userData.rest = bn.quaternion.clone(); all.push(bn); }
+  }
+  m.B = B; m.reset = () => { for (const bn of all) bn.quaternion.copy(bn.userData.rest); };
+  return B;
+}
+
+export function makeCat() {
+  if (!protos.cat) { const q = buildCat(); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
+  const m = spawn(protos.cat, { len: 0.011, density: 560, layers: 10 }), root = m.inner.children[0], walk = m.acts.walk, dur = walk.getClip().duration;
+  const n = (i) => `Bone${String(i).padStart(3, '0')}_Armature`;
+  const B = rig(m, root, { front: n(1), back: n(2), neck: n(10), foreL: [n(21), n(23)], hindL: [n(22), n(24)], tail: [n(3), n(4), n(6), n(5), n(7)] });
+  let T = Math.random() * 9, ww = 0, aw = 0;
+  return { group: m.group, update(dt, sp, o = {}) {
+    T += dt;
+    const air = !!o.air, k = Math.min(1, dt * 10);
+    ww += ((air ? 0.15 : sp > 0.15 ? 1 : 0) - ww) * k; aw += ((air ? 1 : 0) - aw) * k;
+    walk.setEffectiveWeight(ww); walk.timeScale = air ? 0.3 : Math.min(4.6, 0.7 + sp * 0.72);
+    m.reset(); m.mixer.update(dt);
+    const run = air ? 0 : clamp01((sp - 3.8) / 1.4), ph = (walk.time / dur) * Math.PI * 2, idle = (1 - ww) * (1 - aw);
+    if (run > 0) {                                        // ダッシュ：背中を伸び縮みさせて跳ねるように走る
+      const g = Math.sin(ph * 2);
+      twist(B.front[0], root, 1, 0, 0, -0.17 * run * g); twist(B.back[0], root, 1, 0, 0, 0.17 * run * g);
+    }
+    m.inner.position.y = protos.cat.off.y + (0.5 + 0.5 * Math.sin(ph * 2 + 1)) * 0.035 * run;
+    if (aw > 0.01) {                                      // ジャンプ：前脚を前へ、後ろ脚を後ろへ伸ばし、しっぽを流す
+      for (const bn of B.foreL) twist(bn, root, 1, 0, 0, -0.85 * aw);
+      for (const bn of B.hindL) twist(bn, root, 1, 0, 0, 0.75 * aw);
+      twist(B.tail[0], root, 1, 0, 0, -0.55 * aw);
+    }
+    B.tail.forEach((bn, i) => twist(bn, root, 0, 1, 0, Math.sin(T * (1.5 + run * 6) - i * 0.6) * (0.05 + 0.1 * idle)));   // しっぽをゆらす
+    if (idle > 0.01) { twist(B.tail[0], root, 1, 0, 0, Math.sin(T * 0.7) * 0.08 * idle); twist(B.neck[0], root, 0, 1, 0, Math.sin(T * 0.45) * 0.4 * idle); twist(B.neck[0], root, 1, 0, 0, Math.sin(T * 0.8) * 0.05 * idle); }
+    m.inner.rotation.x += ((air ? Math.max(-0.5, Math.min(0.5, -(o.vy || 0) * 0.07)) : 0) - m.inner.rotation.x) * Math.min(1, dt * 12);
+  } };
+}
+export function makeDog(i = 0) {
+  if (!protos.dog) { const q = buildDog(i); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
+  const m = spawn(protos.dog, { len: 0.006, density: 540, layers: 4 }), root = m.inner.children[0], dur = m.acts.walk.getClip().duration;
+  const B = rig(m, root, { spine: 'Spine_03', chest: 'Chest_04', neck: 'Neck_05', head: 'Head_06', jaw: 'Jaw_07', ears: ['Ear.L_08', 'Ear.R_09'], tail: ['Tail1_017', 'Tail2_018', 'Tail3_019'] });
+  let T = Math.random() * 9, wag = 0, jaw = 0, look = 0, up = 0, pant = 0;
+  return { group: m.group, update(dt, sp, o = {}) {
+    T += dt;
+    const walk = Math.min(1, sp / 0.5), sit = o.rest ? 1 : 0, k = Math.min(1, dt * 8);
+    approach(m, 'walk', walk, dt); approach(m, 'sit', (1 - walk) * sit, dt); approach(m, 'idle', (1 - walk) * (1 - sit), dt);
+    m.acts.walk.timeScale = Math.min(4.6, 0.6 + sp * 0.95);
+    m.reset(); m.mixer.update(dt);
+    wag += ((o.wag || o.alert ? 1 : 0.15) - wag) * k; look += ((o.look || 0) - look) * k; up += ((o.wag ? 1 : 0) - up) * k;
+    jaw = o.bark ? 1 : Math.max(0, jaw - dt * 5);
+    B.tail.forEach((bn, j) => twist(bn, root, 0, 1, 0, Math.sin(T * 13 - j * 0.5) * 0.32 * wag));           // しっぽを振る
+    twist(B.neck[0], root, 0, 1, 0, look * 0.55); twist(B.neck[0], root, 1, 0, 0, -0.4 * up);               // ネコの方を向く・見上げる
+    const run = clamp01((sp - 2.4) / 1.8);
+    const phase = m.acts.walk.time / dur;
+    const gait = phase * Math.PI * 2;
+    pant += (run - pant) * k;
+    twist(B.jaw[0], root, 1, 0, 0, 0.42 * jaw + (0.085 + 0.028 * Math.sin(T * 19)) * pant);
+    for (const ear of B.ears) twist(ear, root, 1, 0, 0, 0.09 * run * Math.sin(gait * 2 - 0.8));
+    twist(B.chest[0], root, 1, 0, 0, 0.014 * Math.sin(T * 4.1) - 0.045 * run * Math.sin(gait * 2));
+
+    const soles = protos.dog.soles;
+    const sample = phase * soles.length;
+    const index = Math.floor(sample);
+    const gap = THREE.MathUtils.lerp(soles[index % soles.length], soles[(index + 1) % soles.length], sample - index);
+    const clearance = 0.012 * run * Math.pow(Math.max(0, Math.sin(gait * 2 + 1)), 2);
+    const y = protos.dog.off.y + (-THREE.MathUtils.clamp(gap, -0.1, 0.12) + clearance) * m.w.walk;
+    m.inner.position.y = y;
+  } };
+}
+export function makePerson(i = 0) {
+  if (!protos.people) { const q = buildPerson(i); return { group: q.group, update: (dt, sp, o) => animatePerson(q, dt, sp, o && o.chase) }; }
+  const p = protos.people[i % 2], m = spawn(p, null), root = m.inner.children[0], a = m.acts.walk, dur = a.getClip().duration; a.time = p.standT;
+  const top = root.getObjectByName(p.arm);
+  const B = rig(m, top, { spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/, arms: [/^mixamorigLeftArm_\d+$/, /^mixamorigRightArm_\d+$/], fore: [/^mixamorigLeftForeArm_\d+$/, /^mixamorigRightForeArm_\d+$/] });
+  let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 0;
+  return { group: m.group, update(dt, sp, o = {}) {
+    T += dt;
+    if (sp > 0.1) a.timeScale = Math.min(2.4, sp / 1.25);
+    else {
+      const d = ((p.standT - a.time) % dur + dur) % dur;
+      a.timeScale = d < 0.04 || d > dur - 0.04 ? 0 : Math.min(1, d / Math.max(dt, 0.001));
+    }
+    m.reset();
+    m.mixer.update(dt);
+    const k = Math.min(1, dt * 6);
+    reach += ((o.reach || 0) - reach) * k;
+    down += ((o.chase ? 1 : 0) - down) * k;
+    idle += ((sp < 0.1 ? 1 : 0) - idle) * k;
+    look += ((o.look || 0) - look) * k;
+
+    const stride = a.time / dur * Math.PI * 2;
+    twist(B.spine[0], root, 1, 0, 0, 0.11 * down + 0.18 * reach);
+    twist(B.spine2[0], root, 1, 0, 0, 0.11 * reach + Math.sin(T * 1.5) * 0.014);
+    // 追跡中は腕を振り、手が届く距離で片手を前に出す。
+    twist(B.arms[0], root, 1, 0, 0, 0.28 * reach - 0.06 * down * Math.sin(stride));
+    twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * down * Math.sin(stride));
+    twist(B.fore[1], root, 1, 0, 0, -0.26 * reach);
+    twist(B.head[0], root, 1, 0, 0, 0.2 * down);
+    twist(B.head[0], root, 0, 1, 0, 0.65 * look + Math.sin(T * 0.54) * 0.24 * idle * (1 - down));
+  } };
+}
