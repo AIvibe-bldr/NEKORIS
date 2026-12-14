@@ -196,6 +196,7 @@ function randFree(minCatDist = 0) {
 
 function clearActors() {
   for (const a of [...game.mice, ...game.dogs, ...game.people]) scene.remove(a.model.group);
+  for (const mouse of game.mice) mouse.model.dispose?.();
   if (game.vac) scene.remove(game.vac.mesh);
   game.mice = []; game.dogs = []; game.people = []; game.vac = null;
 }
@@ -328,6 +329,7 @@ function updateCamera(dt, title) {
 function updateMouse(m, dt) {
   const dx = m.x - cat.x, dz = m.z - cat.z, dist = Math.hypot(dx, dz);
   if (dist < (cat.y < 0.6 ? 2.8 : 1.2) && los(m.x, m.z, cat.x, cat.z)) m.fleeT = 0.8;
+  const priorYaw = m.yaw;
   let sp = 0;
   if (m.fleeT > 0) {
     m.fleeT -= dt;
@@ -350,7 +352,7 @@ function updateMouse(m, dt) {
   resolveCircle(m, 0.05, 0, 0.08);
   m.spd = sp;
   m.model.group.position.set(m.x, 0, m.z); m.model.group.rotation.y = m.yaw;
-  animateMouse(m.model, dt, sp);
+  animateMouse(m.model, dt, sp, angDiff(m.yaw, priorYaw) / dt);
   return dist < 0.42 && cat.y < 0.3 && cat.stun <= 0 && !mouseCovered(m.x, m.z);
 }
 
@@ -425,7 +427,12 @@ function updatePerson(p, dt) {
     else { p.repath -= dt; if (p.repath <= 0) { setPath(p, navMan, p.lx, p.lz); p.repath = 0.35; } follow(p, navMan, p.cs, dt); }
   }
   p.model.group.position.set(p.x, 0, p.z); p.model.group.rotation.y = p.yaw;
-  p.model.update(dt, p.spd, { chase: p.state === 'chase' });
+  const chase = p.state === 'chase';
+  p.model.update(dt, p.spd, {
+    chase,
+    reach: chase && cat.y < 1.3 ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0,
+    look: chase ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), p.yaw), -0.7, 0.7) : 0,
+  });
   return p.state === 'chase' && cat.inv <= 0 && dist < 0.48 && cat.y < 1.3;
 }
 
@@ -464,7 +471,10 @@ function step(dt) {
   updateCat(dt);
   for (let i = game.mice.length - 1; i >= 0; i--) {
     if (updateMouse(game.mice[i], dt)) {
-      scene.remove(game.mice[i].model.group); game.mice.splice(i, 1);
+      const { model } = game.mice[i];
+      scene.remove(model.group);
+      model.dispose?.();
+      game.mice.splice(i, 1);
       game.score += 100; game.caught++; sfx.squeak(); sfx.meow();
       showMsg(game.mice.length ? `ネズミをつかまえた！ +100（のこり ${game.mice.length}）` : 'ぜんぶつかまえた！', 1.4);
     }
