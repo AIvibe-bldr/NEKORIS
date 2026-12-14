@@ -10,7 +10,7 @@
 #overlay.home #panel{margin-left:4%;width:46%;max-width:none;background:none;backdrop-filter:none;border:0;padding:3cqh 0}
 .brand{display:none}
 .home .brand{display:inline-block;font:bold min(1.35cqw,2.7cqh) system-ui;letter-spacing:.13em}
-#overlay.home h1{font-size:min(7.7cqw,14cqh);line-height:1.13;letter-spacing:-.055em;color:var(--ink);margin:3cqh 0;transform:rotate(-4deg);font-weight:1000;-webkit-text-stroke:.035em;text-shadow:0 .065em white,0 .115em #ffd163}
+body #overlay.home h1{font-size:min(7.7cqw,14cqh);line-height:1.13;letter-spacing:-.055em;color:var(--ink);margin:3cqh 0;transform:rotate(-4deg);font-weight:1000;-webkit-text-stroke:.035em;text-shadow:0 .065em white,0 .115em #ffd163}
 h1 em{font-style:normal;color:#e84a31}
 #overlay.home #oBody p{color:var(--ink);font-size:min(1.78cqw,3.5cqh);font-weight:800;margin:5cqh 0 3cqh}
 #overlay #oBtn{font:900 min(2.2cqw,4.6cqh) system-ui;border:3px solid var(--ink);color:var(--ink);background:var(--sun);padding:1.7cqh 2cqw;min-width:29cqw;border-radius:99px;box-shadow:0 5px var(--ink);margin:0 0 7px}
