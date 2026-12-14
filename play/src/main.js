@@ -1,7 +1,7 @@
 // ねこハウスチェイス — ゲーム本体
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js';
 import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js';
 
 const $ = (id) => document.getElementById(id);
@@ -15,7 +15,7 @@ const canvas = $('c');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
 const coarse = matchMedia('(pointer: coarse)').matches;
 const isTouch = coarse || 'ontouchstart' in window;
-let pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+let pixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.4 : 2);
 renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
@@ -24,16 +24,17 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.38;
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
 
-scene.add(new THREE.HemisphereLight(0xfff3e0, 0x8a7460, 0.3));
+scene.add(new THREE.HemisphereLight(0xe1ecff, 0xbd9173, coarse ? 0.46 : 0.34));
 // 太陽は南西の空にあり、窓から室内に差し込む
-const sun = new THREE.DirectionalLight(0xfff0d8, 4.2);
-sun.position.set(-11, 15, 13); sun.castShadow = true;
-sun.shadow.mapSize.setScalar(coarse ? 1536 : 2048);
+const sun = new THREE.DirectionalLight(0xffe7c4, 4.7);
+sun.position.set(-11, 10.5, 13); sun.castShadow = true;
+sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 2, far: 46 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.03;
+sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.016;
 scene.add(sun, sun.target);
 
-buildWorld(scene);
+const { lights } = buildWorld(scene, coarse);
+const updateLights = indoorLighting(scene, lights, coarse);
 const navDog = new NavGrid(0.34, 0.55), navMan = new NavGrid(0.34, 1.7);
 
 // スマホは常に横画面で遊ぶ。縦に持っているときは画面全体を90度回して表示する
@@ -195,8 +196,10 @@ function randFree(minCatDist = 0) {
 }
 
 function clearActors() {
-  for (const a of [...game.mice, ...game.dogs, ...game.people]) scene.remove(a.model.group);
-  for (const mouse of game.mice) mouse.model.dispose?.();
+  for (const a of [...game.mice, ...game.dogs, ...game.people]) {
+    a.model.dispose?.();
+    scene.remove(a.model.group);
+  }
   if (game.vac) scene.remove(game.vac.mesh);
   game.mice = []; game.dogs = []; game.people = []; game.vac = null;
 }
@@ -327,6 +330,7 @@ function updateCamera(dt, title) {
 
 // ───────────── ネズミ ─────────────
 function updateMouse(m, dt) {
+  const prevX = m.x, prevZ = m.z;
   const dx = m.x - cat.x, dz = m.z - cat.z, dist = Math.hypot(dx, dz);
   if (dist < (cat.y < 0.6 ? 2.8 : 1.2) && los(m.x, m.z, cat.x, cat.z)) m.fleeT = 0.8;
   const priorYaw = m.yaw;
@@ -352,7 +356,8 @@ function updateMouse(m, dt) {
   resolveCircle(m, 0.05, 0, 0.08);
   m.spd = sp;
   m.model.group.position.set(m.x, 0, m.z); m.model.group.rotation.y = m.yaw;
-  animateMouse(m.model, dt, sp, angDiff(m.yaw, priorYaw) / dt);
+  const speed = Math.min(sp, Math.hypot(m.x - prevX, m.z - prevZ) / dt);
+  animateMouse(m.model, dt, speed, angDiff(m.yaw, priorYaw) / dt);
   return dist < 0.42 && cat.y < 0.3 && cat.stun <= 0 && !mouseCovered(m.x, m.z);
 }
 
@@ -406,8 +411,10 @@ function updateDog(d, dt) {
     if (sees) { d.state = 'chase'; d.lost = 0; d.giveup = 0; sfx.bark(0.7); }
     else if (follow(d, navDog, 2.8, dt)) { d.yaw += dt * 2.4; d.timer -= dt; if (d.timer <= 0) { d.state = 'patrol'; d.alert.visible = false; d.path = null; d.wait = 0; } }
   }
+  const last = d.model.group.position;
+  const stepSpeed = Math.min(d.spd, Math.hypot(last.x - d.x, last.z - d.z) / dt);
   d.model.group.position.set(d.x, 0, d.z); d.model.group.rotation.y = d.yaw;
-  d.model.update(dt, d.spd, { run: d.spd > 3, wag, alert: d.state !== 'patrol', rest: d.state === 'patrol' && d.spd < 0.05,
+  d.model.update(dt, stepSpeed, { run: d.spd > 3, wag, alert: d.state !== 'patrol', rest: d.state === 'patrol' && d.spd < 0.05,
     look: d.state !== 'patrol' ? Math.max(-1, Math.min(1, angDiff(Math.atan2(dx, dz), d.yaw))) : 0, bark: wag && d.barkT > 0.8 });
   return d.state === 'chase' && cat.inv <= 0 && dist < 0.6 && cat.y < 0.6;
 }
@@ -426,9 +433,11 @@ function updatePerson(p, dt) {
     else if (sees && dist < 1.3 && los(p.x, p.z, cat.x, cat.z)) { if (dist > 0.3) steer(p, dx / dist, dz / dist, p.cs, dt); }
     else { p.repath -= dt; if (p.repath <= 0) { setPath(p, navMan, p.lx, p.lz); p.repath = 0.35; } follow(p, navMan, p.cs, dt); }
   }
+  const last = p.model.group.position;
+  const stepSpeed = Math.min(p.spd, Math.hypot(last.x - p.x, last.z - p.z) / dt);
   p.model.group.position.set(p.x, 0, p.z); p.model.group.rotation.y = p.yaw;
   const chase = p.state === 'chase';
-  p.model.update(dt, p.spd, {
+  p.model.update(dt, stepSpeed, {
     chase,
     reach: chase && cat.y < 1.3 ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0,
     look: chase ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), p.yaw), -0.7, 0.7) : 0,
@@ -539,6 +548,13 @@ function frame(now) {
   if (game.state === 'play') { readInput(dt); step(dt); updateCamera(dt, false); }
   else {
     updateCamera(dt, true);
+  }
+  updateLights(cat, dt);
+  for (const actors of [game.people, game.dogs, game.mice]) {
+    for (const { model } of actors) {
+      const distance = camera.position.distanceTo(model.group.position);
+      model.setDistance?.(distance, coarse, furShown);
+    }
   }
   updateHud(dt); drawMap();
   renderer.render(scene, camera);

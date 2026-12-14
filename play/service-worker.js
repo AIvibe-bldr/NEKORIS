@@ -1,6 +1,6 @@
 // オフラインでも遊べるようにファイルをキャッシュする（通信できるときは常に最新版を取得）
 const PREFIX = 'nekoris-play-';
-const CACHE = PREFIX + 'c505131';
+const CACHE = PREFIX + 'realism-1';
 const FILES = [
   './',
   'index.html',
@@ -9,6 +9,8 @@ const FILES = [
   'src/main.js',
   'src/world.js',
   'src/actors.js',
+  'src/detail.js',
+  'assets/textures/shirt-weave.jpg',
   'vendor/BufferGeometryUtils.js',
   'vendor/GLTFLoader.js',
   'vendor/RoomEnvironment.js',

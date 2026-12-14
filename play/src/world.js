@@ -1,4 +1,5 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
+import { loadDetails } from './detail.js';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -251,7 +252,7 @@ function tex(w, h, draw, rx = 1, ry = 1) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry); t.anisotropy = 8;
+  t.repeat.set(rx, ry); t.anisotropy = 4;
   return t;
 }
 
@@ -356,9 +357,38 @@ const artTex = (seed) => tex(128, 128, (g, w) => {
   }
 });
 
+// One shadow map serves the nearest ceiling fixture. Fade out before moving the light.
+export function indoorLighting(scene, fixtures, mobile) {
+  if (mobile) return () => {};
+  const key = new THREE.SpotLight(0xffebcb, 0, 6.4, 1.11, 0.58, 1.6);
+  key.castShadow = true;
+  key.shadow.mapSize.set(768, 768);
+  key.shadow.camera.near = 0.18;
+  key.shadow.bias = -0.00025;
+  key.shadow.normalBias = 0.009;
+  scene.add(key, key.target);
+  let current;
+  return (cat, dt) => {
+    let nearest = current, best = Infinity;
+    for (const lamp of fixtures) {
+      const d = (cat.x - lamp[0]) ** 2 + (cat.z - lamp[1]) ** 2;
+      const score = d - (current === lamp ? 1 : 0);
+      if (score < best) { best = score; nearest = lamp; }
+    }
+    if (nearest !== current) {
+      key.intensity = Math.max(0, key.intensity - dt * 20);
+      if (key.intensity > 0) return;
+      current = nearest;
+      key.position.set(current[0], WALL_H - .17, current[1]);
+      key.target.position.set(current[0], 0, current[1]);
+    }
+    key.intensity = Math.min(3.6, key.intensity + dt * 12);
+  };
+}
+
 // ───────────── 家の構築 ─────────────
 
-export function buildWorld(scene) {
+export function buildWorld(scene, mobile = false) {
   boxes.length = 0; camBoxes.length = 0; slots.length = 0; texJobs.length = 0;
   let parent = scene;
   /** 実写スキャンの3Dモデルに差し替える家具。fn は読み込み前・失敗時に表示する簡易版を作る */
@@ -369,7 +399,7 @@ export function buildWorld(scene) {
   /** 実写テクスチャ（読み込めたら差し替える） */
   const photoTex = (mat, name, rx, ry, withColor) => {
     const job = (suffix, apply, srgb) => texJobs.push({ url: `assets/textures/${name}/${name}_${suffix}_1k.jpg`, apply: (t) => {
-      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = mobile ? 2 : 8; if (srgb) t.colorSpace = THREE.SRGBColorSpace;
       apply(t); mat.needsUpdate = true; } });
     if (withColor) job('diff', (t) => { mat.map = t; mat.color.set(0xffffff); }, true);
     job('nor_gl', (t) => { mat.normalMap = t; const k = withColor ? 1 : 0.35; mat.normalScale = new THREE.Vector2(k, k); });
@@ -459,7 +489,7 @@ export function buildWorld(scene) {
     for (const [c, w] of wins) {
       const w0 = c - w / 2, w1 = c + w / 2;
       P(u, w0, 0, WALL_H, M.wall); P(w0, w1, 0, 0.9, M.wall); P(w0, w1, 2.1, WALL_H, M.wall);
-      for (const [f0, f1, y0, y1] of [[w0, w0 + 0.05, 0.9, 2.1], [w1 - 0.05, w1, 0.9, 2.1], [w0, w1, 2.05, 2.1], [w0, w1, 0.9, 0.95], [c - 0.02, c + 0.02, 0.95, 2.05], [w0, w1, 1.48, 1.52]]) P(f0, f1, y0, y1, M.base, { cast: false });
+      for (const [f0, f1, y0, y1] of [[w0, w0 + 0.05, 0.9, 2.1], [w1 - 0.05, w1, 0.9, 2.1], [w0, w1, 2.05, 2.1], [w0, w1, 0.9, 0.95], [c - 0.02, c + 0.02, 0.95, 2.05], [w0, w1, 1.48, 1.52]]) P(f0, f1, y0, y1, M.base, { cast: true });
       const mid = (c0 + c1) / 2, s0 = Math.min(mid, mid + (c0 + c1 > 0 ? -1 : 1) * 0.16);   // 室内側に張り出す窓台
       if (alongX) V(w0 - 0.05, s0, w1 + 0.05, s0 + 0.16, 0.86, 0.9, M.base, { cast: false }); else V(s0, w0 - 0.05, s0 + 0.16, w1 + 0.05, 0.86, 0.9, M.base, { cast: false });
       const gm = new THREE.Mesh(new THREE.PlaneGeometry(w, 1.2), glass); gm.position.set(alongX ? c : mid, 1.5, alongX ? mid : c); if (!alongX) gm.rotation.y = Math.PI / 2; gm.material.side = THREE.DoubleSide; parent.add(gm);
@@ -496,14 +526,14 @@ export function buildWorld(scene) {
     texJobs.push({ url: 'assets/sky/suburban_garden.jpg', apply: (tx) => { tx.colorSpace = THREE.SRGBColorSpace; mat.map = tx; mat.color.setScalar(1.25); mat.needsUpdate = true; } });
   }
   // 窓からの空の明かり（補助光）
-  for (const [x, z] of [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]]) { const pl = new THREE.PointLight(0xd6e6ff, 5, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
+  for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xd6e6ff, 5, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
   const art = (x, y, z, facing, w, h, seed) => panel(x, y, z, w, h, facing, std(0xffffff, { map: artTex(seed), roughness: 0.6 }));
   art(-2.5, 1.6, 1.105, '+z', 0.9, 0.6, 5); art(3, 1.6, 1.105, '+z', 0.6, 0.8, 9); art(-3.5, 1.6, 0.895, '-z', 1.1, 0.7, 21);
   art(-9.995, 1.7, 5, '+x', 0.8, 0.5, 33); art(-1.895, 1.6, 5, '+x', 0.7, 0.9, 41); art(0.105, 1.7, -5.6, '+x', 0.6, 0.6, 51);
   const lights = [[-5, -3], [5, -3], [-5, 2], [5, 2], [-6, 5], [1.5, 5], [7.5, 5]];
   for (const [x, z] of lights) cyl(x, z, 0.24, WALL_H - 0.06, WALL_H, M.lamp, 0.24, false);
   for (const [x, z, i] of [[-5, -3, 9], [5, -3, 9], [-6, 5, 6], [1.5, 5, 6]]) {
-    const pl = new THREE.PointLight(0xffe6bf, i, 11, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
+    const pl = new THREE.PointLight(0xffdfb6, mobile ? i : i * 0.8, 9, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
   }
 
   // ── リビング ──
@@ -551,7 +581,11 @@ export function buildWorld(scene) {
   // フロアランプ
   cyl(-4.3, -1.6, 0.16, 0, 0.03, M.steelDark); cyl(-4.3, -1.6, 0.015, 0.03, 1.5, M.steelDark);
   cyl(-4.3, -1.6, 0.2, 1.42, 1.72, M.lamp, 0.13, false); col(-4.36, -1.66, -4.24, -1.54, 0, 1.5);
-  const fl = new THREE.PointLight(0xffc98a, 3, 6, 1.8); fl.position.set(-4.3, 1.3, -1.9); parent.add(fl);
+  if (!mobile) {
+    const fl = new THREE.PointLight(0xffc98a, 3, 6, 1.8);
+    fl.position.set(-4.3, 1.3, -1.9);
+    parent.add(fl);
+  }
   // キャットタワー
   B(-9.85, -0.4, -8.75, 0.75, 0, 0.06, M.carpet);
   for (const [x, z, h] of [[-9.5, 0.4, 1.5], [-9.05, 0.45, 1.0], [-9.5, -0.1, 0.5]]) { cyl(x, z, 0.06, 0.06, h, M.rope); col(x - 0.06, z - 0.06, x + 0.06, z + 0.06, 0, h); }
@@ -676,9 +710,9 @@ export async function loadAssets(scene, onProgress) {
   const ids = [...new Set(slots.map((s) => s.id)), 'street_rat'], chars = {};
   let done = 0; const total = ids.length + texJobs.length + 3, tick = () => onProgress(++done / total);
   await Promise.all([
-    ...ids.map((id) => L.loadAsync(`assets/glb/${id}.glb`).then((g) => { models[id] = g.scene; }).catch(() => {}).then(tick)),
+    ...ids.map((id) => L.loadAsync(`assets/glb/${id}.glb`).then(loadDetails).then((g) => { models[id] = g.scene; }).catch(() => {}).then(tick)),
     ...texJobs.map((j) => TL.loadAsync(j.url).then(j.apply).catch(() => {}).then(tick)),
-    ...['cat', 'dog', 'people'].map((id) => L.loadAsync(`assets/glb/${id}.glb`).then((g) => { chars[id] = g; }).catch(() => {}).then(tick)),
+    ...['cat', 'dog', 'people'].map((id) => L.loadAsync(`assets/glb/${id}.glb`).then(loadDetails).then((g) => { chars[id] = g; }).catch(() => {}).then(tick)),
   ]);
   const size = new THREE.Vector3(), bb = new THREE.Box3();
   for (const s of slots) {
@@ -694,5 +728,14 @@ export async function loadAssets(scene, onProgress) {
   const cloth = {};
   await Promise.all([['diff', true], ['nor_gl', false]].map(([k, srgb]) => TL.loadAsync(`assets/textures/denim_fabric/denim_fabric_${k}_1k.jpg`).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); if (srgb) t.colorSpace = THREE.SRGBColorSpace; cloth[k] = t; }).catch(() => {})));
+  try {
+    const weave = await TL.loadAsync('assets/textures/shirt-weave.jpg');
+    weave.colorSpace = THREE.SRGBColorSpace;
+    weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
+    weave.repeat.set(5, 5);
+    cloth.shirt = weave;
+  } catch {
+    // Use the garment's base color when the weave is unavailable.
+  }
   return { rat: models.street_rat || null, cloth, chars };
 }
