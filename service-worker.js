@@ -1,6 +1,6 @@
-// オフラインでも遊べるようにファイルをキャッシュする（通信できるときは常に最新版を取得）
+// オフラインでも遊べるようにファイルをキャッシュする（素材を変えたらCACHEも更新）
 const PREFIX = 'nekoris-play-';
-const CACHE = PREFIX + 'realism-1';
+const CACHE = PREFIX + 'mobile-1';
 const FILES = [
   './',
   'index.html',
@@ -20,7 +20,7 @@ const FILES = [
   'vendor/three.module.min.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
-  'icons/icon-180.png',
+  'icons/icon-180.png', 'icons/icon.svg',
   'assets/glb/ArmChair_01.glb',
   'assets/glb/ClassicConsole_01.glb',
   'assets/glb/ClassicNightstand_01.glb',
@@ -53,6 +53,13 @@ self.addEventListener('activate', (e) => {
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;
+  // 更新時は新しいキャッシュへ一式を入れ替える。大きいモデルは再ダウンロードしない。
+  const path = e.request.url.slice(self.registration.scope.length);
+  if (path.startsWith('assets/') || path.startsWith('vendor/')) {
+    e.respondWith(caches.open(CACHE).then(async cache =>
+      (await cache.match(e.request, { ignoreSearch: true })) || fetch(e.request)));
+    return;
+  }
   e.respondWith(
     fetch(e.request).then((r) => {
       if (r.ok) { const copy = r.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
