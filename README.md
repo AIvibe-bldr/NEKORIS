@@ -24,7 +24,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 
 ## スマホで遊ぶ
 
-[スマホでプレイ](https://aivibe-bldr.github.io/NEKORIS/play/)
+[スマホでプレイ](https://aivibe-bldr.github.io/NEKORIS/play/) ・ [iPhone・Android 用プロジェクト](mobile/README.md)
 
 - 横向きでの両手操作を想定しています。自動で切り替わらない場合は端末の回転ロックを解除し、横にしてください。縦向きでも操作できます。
 - iPhone は Safari の共有、Android は Chrome のメニューで「ホーム画面に追加」を選んでください。素材のキャッシュ完了後はオフラインでも起動できます。
