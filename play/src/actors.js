@@ -45,7 +45,7 @@ function furMat(map, color, len, density, layers = 12) {
     sd.vertexShader = 'uniform float furLen; uniform float furLayers; varying vec3 vFurP; varying float vFurL;\n' + sd.vertexShader.replace('#include <begin_vertex>',
       `#include <begin_vertex>
        vFurL = (float(gl_InstanceID) + 1.0) / furLayers; vFurP = position;
-       transformed += normalize(objectNormal) * furLen * vFurL + vec3(0.0, -0.45, -0.75) * furLen * vFurL * vFurL;`);
+       transformed += normalize(normal) * furLen * vFurL + vec3(0.0, -0.45, -0.75) * furLen * vFurL * vFurL;`);
     sd.fragmentShader = 'uniform float furDensity; varying vec3 vFurP; varying float vFurL;\n' + sd.fragmentShader.replace('#include <map_fragment>',
       `#include <map_fragment>
        vec3 fp = vFurP * furDensity; vec3 fc = floor(fp); vec3 ff = fract(fp) - 0.5;
@@ -334,8 +334,8 @@ export function buildMouseFrom(proto) {
     stride: { value: Math.random() * 2 * Math.PI }, sniff: { value: Math.random() * 2 * Math.PI },
     motion: { value: 0 }, steer: { value: 0 }, swing: { value: 0 }, breath: { value: 0 },
   };
-  m.scale.setScalar(1.9);
-  m.position.z = 0.065;
+  m.scale.setScalar(2.5);
+  m.position.z = 0.085;
   body.add(m);
 
   function deform(shader) {
@@ -514,7 +514,7 @@ function spawn(proto, fur) {
     mat.onBeforeCompile = (sd) => {
       sd.uniforms.furLen = { value: fur.len / proto.s }; sd.uniforms.furL = { value: layer }; sd.uniforms.furDensity = { value: fur.density * proto.s };
       sd.vertexShader = 'uniform float furLen; uniform float furL; varying vec3 vFurP;\n' + sd.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\n vFurP = position; transformed += normalize(objectNormal) * furLen * furL;');
+        '#include <begin_vertex>\n vFurP = position; transformed += normalize(normal) * furLen * furL;');
       sd.fragmentShader = 'uniform float furDensity; uniform float furL; varying vec3 vFurP;\n' + sd.fragmentShader.replace('#include <map_fragment>',
         `#include <map_fragment>
          ${proto.soles ? `
@@ -580,7 +580,7 @@ function rig(m, top, map) {
 
 export function makeCat() {
   if (!protos.cat) { const q = buildCat(); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
-  const m = spawn(protos.cat, { len: 0.011, density: 560, layers: 10 }), root = m.inner.children[0], walk = m.acts.walk, dur = walk.getClip().duration;
+  const m = spawn(protos.cat, { len: 0.005, density: 380, layers: 4 }), root = m.inner.children[0], walk = m.acts.walk, dur = walk.getClip().duration;
   const n = (i) => `Bone${String(i).padStart(3, '0')}_Armature`;
   const B = rig(m, root, { front: n(1), back: n(2), neck: n(10), foreL: [n(21), n(23)], hindL: [n(22), n(24)], tail: [n(3), n(4), n(6), n(5), n(7)] });
   let T = Math.random() * 9, ww = 0, aw = 0;

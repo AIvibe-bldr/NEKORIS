@@ -37,32 +37,53 @@ const { lights } = buildWorld(scene, coarse);
 const updateLights = indoorLighting(scene, lights, coarse);
 const navDog = new NavGrid(0.34, 0.55), navMan = new NavGrid(0.34, 1.7);
 
-// スマホは常に横画面で遊ぶ。縦に持っているときは画面全体を90度回して表示する
+// 端末の向きに合わせ、入力も描画も同じCSSピクセル座標で扱う。
 const app = $('app');
-let rotated = false, VW = 1, VH = 1;
+let VW, VH;
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
-  rotated = isTouch && h > w; VW = rotated ? h : w; VH = rotated ? w : h;
+  VW = window.innerWidth; VH = window.innerHeight;
   app.style.width = VW + 'px'; app.style.height = VH + 'px';
-  app.style.transform = rotated ? `translateX(${w}px) rotate(90deg)` : '';
   document.body.classList.toggle('compact', VH < 470);
-  renderer.setSize(VW, VH, false); camera.aspect = VW / VH; camera.fov = 62;
+  renderer.setSize(VW, VH, false);
+  camera.aspect = VW / VH;
+  camera.fov = VW < VH ? 74 : 61;
   camera.updateProjectionMatrix();
 }
-/** 画面を回しているときも、タッチ位置をゲーム画面の座標に直す */
-const pt = (e) => (rotated ? { x: e.clientY, y: window.innerWidth - e.clientX } : { x: e.clientX, y: e.clientY });
-window.addEventListener('resize', resize); window.addEventListener('orientationchange', () => setTimeout(resize, 300)); resize();
+const pt = (e) => ({ x: e.clientX, y: e.clientY });
+resize();
 
-// 端末が重いときは解像度を自動で下げる
-let perfT = 0, perfN = 0, furShown = true;
+let perfT = 0, perfN = 0, furShown = true, quality = 'auto';
+function setQuality(mode) {
+  quality = mode;
+  perfT = perfN = 0;
+  const limit = mode === 'eco' ? 1 : mode === 'high' ? 2 : coarse ? 1.4 : 2;
+  // タブレットでも描画バッファを増やしすぎない
+  pixelRatio = Math.min(devicePixelRatio || 1, limit, Math.sqrt(3500000 / (VW * VH)));
+  renderer.setPixelRatio(pixelRatio);
+  furShown = mode !== 'eco';
+  setFur(furShown);
+  for (const button of document.querySelectorAll('[data-quality]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.quality === mode));
+  }
+}
+let cached;
+try { cached = localStorage.getItem('nekoris.graphics'); } catch {}
+setQuality(['high','eco'].includes(cached) ? cached : 'auto');
+for (const button of document.querySelectorAll('[data-quality]')) {
+  button.onclick = () => {
+    setQuality(button.dataset.quality);
+    try { localStorage.setItem('nekoris.graphics', quality); } catch {}
+  };
+}
 function adaptQuality(rawDt) {
+  if (quality !== 'auto') return;
   perfT += rawDt; perfN++;
   if (perfN < 90) return;
   const avg = perfT / perfN; perfT = perfN = 0;
   if (avg < 0.024) return;
-  if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); resize(); }
-  else if (furShown && avg > 0.03) { furShown = false; setFur(false); }          // それでも重ければ毛並みを省く
-  else if (pixelRatio > 0.75) { pixelRatio = 0.75; renderer.setPixelRatio(pixelRatio); resize(); }
+  if (pixelRatio > 1) { pixelRatio = Math.max(1, pixelRatio - 0.25); renderer.setPixelRatio(pixelRatio); }
+  else if (furShown && avg > 0.03) { furShown = false; setFur(false); }
+  else if (pixelRatio > 0.75) { pixelRatio = 0.75; renderer.setPixelRatio(pixelRatio); }
 }
 
 // ───────────── 音 ─────────────
@@ -102,14 +123,19 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Escape') guide(false);
     return;
   }
-  if (e.target === $('guide') && game.state === 'title') return;
+  if (e.code === 'Escape' && !e.repeat) {
+    if (game.state === 'pause') resume();
+    else if (game.state === 'play') pause();
+    return;
+  }
+  if (game.state === 'pause' || e.target instanceof HTMLButtonElement) return;
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) input.jumpBuf = 0.15;
   if ((e.code === 'Enter') && game.state !== 'play') $('oBtn').click();
   keys.add(e.code);
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
-window.addEventListener('blur', () => keys.clear());
+window.addEventListener('blur', pause);
 
 let camYaw = Math.PI / 2, camPitch = 0.3, camDist = 1.7;
 const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 }, look = { id: null, x: 0, y: 0 };
@@ -118,9 +144,9 @@ canvas.addEventListener('pointerdown', (e) => {
   if (game.state !== 'play') return;
   canvas.setPointerCapture(e.pointerId);
   const q = pt(e);
-  if (e.pointerType === 'touch' && q.x < VW * 0.45 && stick.id === null) {
+  if (e.pointerType === 'touch' && q.x < VW * 0.48 && stick.id === null) {
     stick.id = e.pointerId; stick.ox = q.x; stick.oy = q.y; stick.x = stick.y = 0;
-    Object.assign(stickEl.style, { left: q.x + 'px', top: q.y + 'px', bottom: 'auto', opacity: 0.9 });
+    Object.assign(stickEl.style, { left: Math.max(52, q.x) + 'px', top: Math.min(VH-52, Math.max(52, q.y)) + 'px', bottom: 'auto', opacity: 1 });
   } else if (look.id === null) { look.id = e.pointerId; look.x = q.x; look.y = q.y; }
 });
 canvas.addEventListener('pointermove', (e) => {
@@ -136,27 +162,65 @@ canvas.addEventListener('pointermove', (e) => {
   }
 });
 const pUp = (e) => {
-  if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; stickEl.style.opacity = ''; }
+  if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; knob.style.transform = ''; stickEl.removeAttribute('style'); }
   if (e.pointerId === look.id) look.id = null;
 };
-canvas.addEventListener('pointerup', pUp); canvas.addEventListener('pointercancel', pUp);
+canvas.addEventListener('lostpointercapture', pUp); canvas.addEventListener('pointerup', pUp); canvas.addEventListener('pointercancel', pUp);
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 let touchDash = false;
+const releaseButtons = [];
 const hold = (el, down, up) => {
-  let px = 0, py = 0;
-  el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); const q = pt(e); px = q.x; py = q.y; down(); });
+  let px = 0, py = 0, id = null;
+  el.addEventListener('pointerdown', (e) => {
+    if (game.state !== 'play' || id !== null) return;
+    id = e.pointerId; e.preventDefault(); el.setPointerCapture(id); el.classList.add('on');
+    const q = pt(e); px = q.x; py = q.y; down();
+  });
   el.addEventListener('pointermove', (e) => {      // ボタンを押したまま指をずらすと視点が回る
-    if (!el.classList.contains('on')) return;
+    if (id !== e.pointerId) return;
     const q = pt(e);
     camYaw -= (q.x - px) * 0.007; camPitch = Math.max(0.08, Math.min(1.15, camPitch + (q.y - py) * 0.005));
     px = q.x; py = q.y; input.camDragT = 0;
   });
-  const u = () => { el.classList.remove('on'); up && up(); };
+  const u = (e) => {
+    if (e && e.pointerId !== id) return;
+    id = null; el.classList.remove('on'); up?.();
+  };
+  releaseButtons.push(u);
+  el.addEventListener('lostpointercapture', u);
   el.addEventListener('pointerup', u); el.addEventListener('pointercancel', u); el.addEventListener('contextmenu', (e) => e.preventDefault());
 };
 hold($('bJump'), () => { input.jumpBuf = 0.15; });
 hold($('bDash'), () => { touchDash = true; }, () => { touchDash = false; });
 
+function clearInput() {
+  keys.clear();
+  pUp({ pointerId: stick.id }); look.id = null;
+  for (const release of releaseButtons) release();
+  Object.assign(input, { x: 0, y: 0, dash: false, jumpBuf: 0 });
+}
+function pause() {
+  clearInput();
+  if (game.state !== 'play') return;
+  game.state = 'pause';
+  document.body.classList.remove('playing');
+  $('pauseMenu').hidden = false;
+  $('resume').focus();
+}
+function resume() {
+  if (game.state !== 'pause' || document.hidden) return;
+  $('resume').blur();
+  $('pauseMenu').hidden = true;
+  document.body.classList.add('playing');
+  game.state = 'play'; last = performance.now(); audio();
+}
+$('pause').onclick = pause;
+$('resume').onclick = resume;
+window.addEventListener('resize', () => {
+  if ((VW < VH) !== (innerWidth < innerHeight)) clearInput();
+  resize();
+});
+window.addEventListener('pagehide', pause);
 function readInput(dt) {
   let x = stick.x, y = stick.y;
   if (keys.has('KeyW') || keys.has('ArrowUp')) y += 1;
@@ -181,7 +245,7 @@ function bodyProbes(a, probes, yLo, yHi) {
     if (resolveCircle(_pr, r, yLo, yHi)) { a.x += _pr.x - px; a.z += _pr.z - pz; }
   }
 }
-const SPAWN = { x: -7.4, z: 2 };
+const SPAWN = { x: -2.45, z: -3.05 };
 const game = { state: 'title', level: 1, score: 0, lives: 5, time: 0, mice: [], dogs: [], people: [], vac: null, caught: 0 };
 const cat = { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI / 2, onGround: true, coyote: 0, stamina: 1, tired: false, inv: 0, stun: 0, dashing: false, model: makeCat() };
 scene.add(cat.model.group);
@@ -204,16 +268,17 @@ function clearActors() {
   game.mice = []; game.dogs = []; game.people = []; game.vac = null;
 }
 function resetCat() {
-  Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true });
-  camYaw = Math.PI / 2;
+  Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true });
+  camYaw = cat.yaw; camPitch = 0.47; camDist = 1.5;
 }
 function startLevel(n) {
-  clearActors(); resetCat(); cat.inv = 2;
+  clearInput(); clearActors(); resetCat(); cat.inv = 2; cat.blink = false;
   game.level = n; game.time = 0; game.caught = 0;
   const nm = Math.min(12, 4 + n), nd = n >= 4 ? 2 : 1, np = n >= 5 ? 3 : n >= 2 ? 2 : 1;
   for (let i = 0; i < nm; i++) {
-    const p = randFree(5), model = ratProto ? buildMouseFrom(ratProto) : buildMouse();
-    game.mice.push({ ...p, yaw: rand(0, TAU), tx: p.x, tz: p.z, wt: 0, pause: rand(0, 2), fleeT: 0, fs: Math.min(4.2, 3.3 + n * 0.1), spd: 0, model });
+    const first = n === 1 && i === 0;
+    const p = first ? { x: -3.82, z: -3.44 } : randFree(5), model = ratProto ? buildMouseFrom(ratProto) : buildMouse();
+    game.mice.push({ ...p, first, yaw: first ? 0.4 : rand(0, TAU), tx: p.x, tz: p.z, wt: 0, pause: rand(0, 2), fleeT: 0, fs: Math.min(4.2, 3.3 + n * 0.1), spd: 0, model });
     const bl = makeBlob(0.11, 0.35); bl.position.y = 0.011; model.group.add(bl);
     scene.add(model.group);
   }
@@ -232,8 +297,8 @@ function startLevel(n) {
     scene.add(model.group);
   }
   game.vac = { x: 0, z: 2, dir: 0.4, mesh: buildVacuum(), turn: 0 }; { const bl = makeBlob(0.26, 0.45); bl.position.y = 0.011; game.vac.mesh.add(bl); } scene.add(game.vac.mesh);
-  game.state = 'play'; $('overlay').classList.add('hide');
-  showMsg(`ステージ ${n}　ネズミを ${nm} 匹つかまえよう！`, 2.6);
+  game.state = 'play'; document.body.classList.add('playing'); $('overlay').classList.add('hide');
+  showMsg(`ネズミを ${nm} 匹つかまえよう！`, 2.6);
 }
 
 // ───────────── HUD ─────────────
@@ -242,31 +307,35 @@ function showMsg(t, dur = 1.6) { const m = $('msg'); m.textContent = t; m.classL
 const hudCache = {};
 function setText(id, t) { if (hudCache[id] !== t) { hudCache[id] = t; $(id).textContent = t; } }
 function updateHud(dt) {
-  setText('sLives', '❤️ ' + game.lives); setText('sMice', `🐭 のこり ${game.mice.length}`);
+  setText('sLives', '♥ ' + game.lives); setText('sMice', `残り ${game.mice.length} 匹`);
   setText('sScore', `スコア ${game.score}`); setText('sLvl', `ステージ ${game.level}`);
   $('stam').firstElementChild.style.transform = `scaleX(${cat.stamina.toFixed(3)})`;
   $('stam').classList.toggle('tired', cat.tired);
+  if (isTouch) {
+    $('bDash').style.setProperty('--energy', Math.round(cat.stamina * 360) + 'deg');
+    $('bDash').classList.toggle('tired', cat.tired);
+  }
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('on'); }
 }
 const map = $('map'), mg = map.getContext('2d'), MS = map.width / 20;
 const mapBg = document.createElement('canvas'); mapBg.width = map.width; mapBg.height = map.height;
 {
   const g = mapBg.getContext('2d');
-  g.fillStyle = 'rgba(214,190,150,.5)'; g.fillRect(0, 0, map.width, map.height);
+  g.fillStyle = '#343958ed'; g.fillRect(0, 0, map.width, map.height);
   for (const pass of [0, 1]) for (const b of boxes) {
     if (!!b.sight !== !!pass || b.y0 > 1) continue;
-    g.fillStyle = pass ? '#2b221a' : 'rgba(110,84,56,.75)';
+    g.fillStyle = pass ? '#a8b0ce' : '#555d7e';
     g.fillRect((b.x0 + 10) * MS, (b.z0 + 7) * MS, (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
   }
 }
 function drawMap() {
   mg.clearRect(0, 0, map.width, map.height); mg.drawImage(mapBg, 0, 0);
   const dot = (a, c, r) => { mg.fillStyle = c; mg.beginPath(); mg.arc((a.x + 10) * MS, (a.z + 7) * MS, r, 0, TAU); mg.fill(); };
-  for (const m of game.mice) dot(m, '#fff', 3.2);
-  if (game.vac) dot(game.vac, '#666', 3);
-  for (const p of game.people) dot(p, p.state === 'chase' ? '#ff5a4a' : '#5aa2ff', 5.5);
-  for (const d of game.dogs) dot(d, d.state === 'chase' ? '#ff2a1a' : '#b5651d', 5.5);
-  mg.save(); mg.translate((cat.x + 10) * MS, (cat.z + 7) * MS); mg.rotate(-cat.yaw);
+  for (const m of game.mice) dot(m, '#fff', 6);
+  if (game.vac) dot(game.vac, '#98a3b2', 4);
+  for (const p of game.people) dot(p, p.state === 'chase' ? '#ff5a4a' : '#5aa2ff', 8);
+  for (const d of game.dogs) dot(d, d.state === 'chase' ? '#ff2a1a' : '#ed905d', 8);
+  mg.save(); mg.translate((cat.x + 10) * MS, (cat.z + 7) * MS); mg.rotate(-cat.yaw); mg.scale(1.6, 1.6);
   mg.fillStyle = '#ffb13d'; mg.strokeStyle = '#2a1a08'; mg.lineWidth = 1.5;
   mg.beginPath(); mg.moveTo(0, 9); mg.lineTo(6, -6); mg.lineTo(0, -3); mg.lineTo(-6, -6); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
 }
@@ -306,7 +375,7 @@ function updateCat(dt) {
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
   const gy = groundAt(c.x, c.z, 0.06, c.y);
   catBlob.position.set(c.x, gy + 0.012, c.z); catBlob.rotation.z = c.yaw; catBlob.material.opacity = 0.45 * Math.max(0.25, 1 - (c.y - gy) * 0.8);
-  g.visible = c.inv <= 0 || Math.floor(c.inv * 12) % 2 === 0;
+  g.visible = !c.blink || c.inv <= 0 || Math.floor(c.inv * 12) % 2 === 0;
   c.model.update(dt, hs, { run: hs > 4.2, air: !c.onGround, vy: c.vy });
 }
 
@@ -316,7 +385,7 @@ function updateCamera(dt, title) {
     const d = angDiff(cat.yaw, camYaw);
     if (Math.abs(d) < 2.5) camYaw += d * Math.min(1, dt * 1.4);
   }
-  const tx = cat.x, ty = cat.y + 0.3, tz = cat.z, D = 1.7;
+  const tx = cat.x, ty = cat.y + 0.3, tz = cat.z, D = (VW < VH ? 1.18 : 1.34) + (cat.dashing ? 0.18 : 0);
   const cp = Math.cos(camPitch), dx = -Math.sin(camYaw) * cp, dy = Math.sin(camPitch), dz = -Math.cos(camYaw) * cp;
   const t = rayT(tx, tz, tx + dx * (D + 0.25), tz + dz * (D + 0.25), true, cat.y);
   const want = Math.max(0.3, Math.min(D, (D + 0.25) * t - 0.25));
@@ -332,10 +401,12 @@ function updateCamera(dt, title) {
 function updateMouse(m, dt) {
   const prevX = m.x, prevZ = m.z;
   const dx = m.x - cat.x, dz = m.z - cat.z, dist = Math.hypot(dx, dz);
-  if (dist < (cat.y < 0.6 ? 2.8 : 1.2) && los(m.x, m.z, cat.x, cat.z)) m.fleeT = 0.8;
+  if (m.first && (game.time > 4 || Math.hypot(cat.vx, cat.vz) > 0.25)) m.first = false;
+  if (!m.first && dist < (cat.y < 0.6 ? 2.8 : 1.2) && los(m.x, m.z, cat.x, cat.z)) m.fleeT = 0.8;
   const priorYaw = m.yaw;
   let sp = 0;
-  if (m.fleeT > 0) {
+  if (m.first) m.pause = 0;
+  else if (m.fleeT > 0) {
     m.fleeT -= dt;
     const base = Math.atan2(dx, dz); let best = base, bs = -99;
     for (const off of [0, 0.6, -0.6, 1.2, -1.2, 1.9, -1.9, 2.6, -2.6]) {
@@ -469,11 +540,15 @@ function loseLife(who) {
     return;
   }
   showMsg(`${who}につかまった！ のこり ❤️${game.lives}`, 2);
-  resetCat(); cat.inv = 3;
+  resetCat(); cat.inv = 3; cat.blink = true;
   for (const d of game.dogs) { d.state = 'patrol'; d.ignore = 4; d.alert.visible = false; d.path = null; d.wait = 0.5; }
   for (const p of game.people) { p.state = 'walk'; p.cool = 4; p.alert.visible = false; }
 }
-function panel(title, html, btn) { $('oTitle').textContent = title; $('oBody').innerHTML = html; $('oBtn').textContent = btn; $('overlay').classList.remove('hide'); }
+function panel(title, html, btn) {
+  clearInput(); document.body.classList.remove('playing');
+  $('oTitle').textContent = title; $('oBody').innerHTML = html; $('oBtn').textContent = btn;
+  $('overlay').classList.remove('hide');
+}
 
 function step(dt) {
   game.time += dt;
@@ -527,24 +602,38 @@ let ratProto = null;
     }).catch(() => {})
     .then(() => { btn.disabled = false; btn.textContent = 'スタート'; window.__ready = true; });
 }
+// 一部のモバイルブラウザはユーザー操作による全画面表示中のみ横向きに固定できる。
+async function preferLandscape() {
+  if (!isTouch || window.Capacitor?.isNativePlatform()) return;
+  try {
+    if (document.fullscreenEnabled && !document.fullscreenElement &&
+        !matchMedia('(display-mode: standalone)').matches) {
+      await document.documentElement.requestFullscreen();
+    }
+    await screen.orientation?.lock?.('landscape');
+  } catch { /* iOS等では端末の向きに追従 */ }
+}
 $('oBtn').addEventListener('click', () => {
+  preferLandscape();
+  last = performance.now();
   $('overlay').classList.remove('home');
   $('oBtn').blur();
   audio();
-  try { if (isTouch && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch { /* 対応していない端末では画面を回して表示する */ }
   if (game.state === 'clear') startLevel(game.level + 1);
   else { game.score = 0; game.lives = 5; startLevel(1); }
 });
-document.addEventListener('visibilitychange', () => { last = performance.now(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
 
 // ───────────── メインループ ─────────────
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
-  const raw = (now - last) / 1000, dt = Math.min(0.033, Math.max(0.001, raw)); last = now;
-  if (document.hidden || game.state === 'title') return;
-  if (raw < 0.25) adaptQuality(raw);
-  document.body.classList.toggle('playing', game.state === 'play');
+  if (document.hidden || game.state === 'title' || game.state === 'pause') return;
+  const raw = (now - last) / 1000;
+  if (quality === 'eco' && raw < 0.032) return;
+  last = now;
+  const dt = Math.min(1/30, Math.max(0.001, raw));
+  if (raw > 0 && raw < 0.25) adaptQuality(raw);
   if (game.state === 'play') { readInput(dt); step(dt); updateCamera(dt, false); }
   else {
     updateCamera(dt, true);
@@ -563,4 +652,4 @@ requestAnimationFrame(frame);
 
 window.__game = { camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { camYaw = y; if (p != null) camPitch = p; input.camDragT = 0; } };
 
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./service-worker.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor?.isNativePlatform()) navigator.serviceWorker.register('./service-worker.js').catch(() => {});

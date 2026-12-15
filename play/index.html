@@ -77,17 +77,31 @@
 <div id="flash"></div>
 <div id="touch">
   <div id="stick"><i></i></div>
-  <button class="tb" id="bDash">ダッシュ</button>
-  <button class="tb" id="bJump">ジャンプ</button>
+  <button class="tb" id="bDash"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="m6 4 8 8-8 8m11-16 8 8-8 8"/></svg>ダッシュ</button>
+  <button class="tb" id="bJump"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="M16 20V4m-9 9 9-9 9 9"/></svg>ジャンプ</button>
 </div>
+<button id="pause" aria-label="一時停止"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+<section id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
+  <div>
+    <h2 id="pauseTitle">ひとやすみ</h2>
+    <fieldset><legend>画質</legend>
+      <button data-quality="eco">省電力</button>
+      <button data-quality="auto">自動</button>
+      <button data-quality="high">高画質</button>
+    </fieldset>
+    <button id="resume">▶　つづける</button>
+  </div>
+</section>
 <div id="overlay" class="home">
   <div class="art" aria-hidden="true"><img src="assets/mascot.png" alt=""></div><div id="panel">
   <strong class="brand">✦　N E K O R I S　✦</strong>
   <h1 id="oTitle">ねこハウス<br><em>チェイス</em></h1>
   <div id="oBody"></div>
+  <p id="rotateHint">スマホを横にしてプレイ</p>
   <button id="oBtn">スタート</button>
   <button id="guide">あそびかた・クレジット</button>
   <section id="info" hidden><button id="back">← もどる</button><div id="instructions"></div>
+  <p id="installTip">ホーム画面に追加するには、iPhoneはSafariの共有、AndroidはChromeのメニューから「ホーム画面に追加」を選んでください。</p>
   <p id="credit">3Dモデル：ネコ Erina eka syaharani／イヌ Flightyfelon／人 Iko Nia（CC BY 4.0）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
 </div></div>
 </div>
