@@ -52,6 +52,8 @@ function pack(path, colorSize, detailSize) {
   save(path, out);
 }
 for (const file of readdirSync('characters')) {
+  // Residents have a separate reduced mesh and face textures on phones.
+  if (file === 'residents.glb') continue;
   if (file.endsWith('.glb')) pack('characters/' + file, file === 'street_rat.glb' ? 384 : 1024, 512);
 }
 for (const file of readdirSync('glb')) {

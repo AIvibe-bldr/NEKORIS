@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=11';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=12';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js?v=11';
+import { rng } from './world.js?v=12';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -414,121 +414,17 @@ export function buildMouseFrom(proto) {
 
 // ───────────── 骨格アニメーション付きのリアルなモデル（ネコ・イヌ・人） ─────────────
 const protos = {};
-const _box = new THREE.Box3(), _v = new THREE.Vector3(), _c = new THREE.Vector3();
-
-/** モデルを歩行ポーズで測り、足元を原点・指定の高さになるよう正規化する */
-function prep(scene, clips, height, under) {
-  const top = under ? scene.getObjectByName(under) : scene;
-  const mixer = new THREE.AnimationMixer(scene), a = mixer.clipAction(clips.walk);
-  a.play(); mixer.setTime(clips.walk.duration * 0.25); scene.updateMatrixWorld(true);
-  _box.makeEmpty();
-  top.traverse((o) => { if (o.isSkinnedMesh) { o.computeBoundingBox(); _box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); } });
-  mixer.stopAllAction(); mixer.uncacheRoot(scene);
-  _box.getSize(_v); _box.getCenter(_c);
-  const s = height / _v.y;
-  scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.emissiveMap = null; if (m.emissive) m.emissive.set(0); m.metalness = 0; m.metalnessMap = null; m.roughness = Math.max(m.roughness, 0.75); } });
-  return { scene, clips, s, off: new THREE.Vector3(-_c.x * s, -_box.min.y * s, -_c.z * s) };
-}
-
-
-// Both feet rest on the floor in the neutral pose. The separate clip can fade
-// into any frame of the walk without holding a half-completed stride.
-function standingPose(p, arm, walk, lady) {
-  const mixer = new THREE.AnimationMixer(p.scene);
-  const action = mixer.clipAction(walk).play();
-  mixer.setTime(0);
-  let skeleton, hips;
-  const shoes = [];
-  arm.traverse(node => {
-    if (node.isSkinnedMesh) {
-      skeleton = node.skeleton;
-      if (['Material.009','Material.006'].includes(node.material.name)) shoes.push(node);
-    }
-  });
-  const targets = new Map();
-  const q = new THREE.Quaternion(), parent = new THREE.Quaternion();
-  for (const [index,bone] of skeleton.bones.entries()) {
-    const part = bone.name.replace(/^mixamorig/,'').replace(/_\d+$/, '');
-    const sign = part.startsWith('Left') ? 1 : -1;
-    const key = part.replace(/^(Left|Right)/, '');
-    const angles = {
-      Hips: [0,0,0], Spine: [0,0,0], Spine1: [0,0,0], Spine2: [0,0,0],
-      Neck: [0,0,0], Head: [.012,0,0], Shoulder: [0,0,0],
-      Arm: [lady ? -.023 : .02, -.04*sign, (lady ? -.234 : -.24)*sign],
-      ForeArm: [lady ? .078 : .003, -.16*sign, (lady ? -.35 : -.33)*sign],
-      Hand: [lady ? -.226 : -.244, -.07*sign, -.144*sign],
-      UpLeg: [.0,.04*sign, (lady ? -.056 : -.042)*sign],
-      Leg: [-.014,.05*sign, (lady ? -.057 : -.037)*sign],
-      Foot: [0,.056*sign,0], ToeBase: [0,.056*sign,0]
-    }[key];
-    if (!angles) continue;
-    if (key === 'Hips') hips=bone;
-    q.setFromRotationMatrix(new THREE.Matrix4().extractRotation(skeleton.boneInverses[index])).invert();
-    q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)));
-    bone.parent.getWorldQuaternion(parent);
-    bone.quaternion.copy(parent.invert().multiply(q));
-    targets.set(bone.name+'.quaternion',bone.quaternion.toArray());
-  }
-  const idle = new THREE.AnimationClip('stand'+Number(lady),1,walk.tracks.map(t=>{
-    const value=targets.get(t.name) || Array.from(t.values.slice(0,t.getValueSize()));
-    return new t.constructor(t.name,[0,1],value.concat(value));
+// The residents are fitted in metres. Their bind pose is the standing pose.
+// The walk already includes the heel/toe contact correction for each pair of shoes.
+function resident(gltf, name, i) {
+  const scene = gltf.scene.getObjectByName(name);
+  const walk = gltf.animations.find(clip => clip.name === 'walk' + i);
+  const stand = new THREE.AnimationClip('stand' + i, 1, walk.tracks.map(track => {
+    const [node, property] = track.name.split('.');
+    const value = scene.getObjectByName(node)[property].toArray();
+    return new track.constructor(track.name, [0, 1], value.concat(value));
   }));
-  action.stop();mixer.clipAction(idle).play();mixer.setTime(0);p.scene.updateMatrixWorld(true);
-  const bounds=new THREE.Box3();
-  arm.traverse(o=>{if(o.isSkinnedMesh){o.computeBoundingBox();bounds.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));}});
-  p.s=(lady?1.63:1.76)/(bounds.max.y-bounds.min.y);
-  hips.getWorldPosition(p.off);p.off.y=bounds.min.y;p.off.multiplyScalar(-p.s);
-  p.clips.stand=idle;
-  mixer.stopAllAction();
-  // Precompute the lowest sole point through one cycle, once per model.
-  const count=32, sole = new THREE.Vector3();
-  action.reset().play().setEffectiveWeight(.86);
-  mixer.clipAction(idle).reset().play().setEffectiveWeight(.14);
-  p.ground = [];
-  for (let frame=0;frame<count;frame++) {
-    mixer.setTime(frame*walk.duration/count);
-    p.scene.updateMatrixWorld(true);
-    let low=Infinity;
-    for (const shoe of shoes) {
-      const size=shoe.geometry.attributes.position.count;
-      for(let k=0;k<size;k++) {
-        shoe.getVertexPosition(k,sole).applyMatrix4(shoe.matrixWorld);
-        low=Math.min(low,sole.y);
-      }
-    }
-    p.ground.push(-low*p.s);
-  }
-  mixer.stopAllAction();mixer.uncacheRoot(p.scene);
-}
-
-const peopleFabrics = {
-  'Material.001': 0x96a69a, 'Material.005': 0xc9c7b8, 'Material.003': 0x38333c, 'Material.006': 0x29262a,
-};
-const SCLERA = new Set(['material', 'Eye.004']);
-const SKIN = new Set(['Material.004', 'Material.008', 'Material.007', 'Material.010']);
-
-function shadePeople(scene) {
-  scene.traverse((o) => {
-    if (!o.isMesh) return;
-    const mat = o.material;
-    if (peopleFabrics[mat.name]) {
-      mat.color.setHex(peopleFabrics[mat.name]);
-      mat.roughness = 0.93;
-      if (cloth) {
-        if (mat.name === 'Material.001' || mat.name === 'Material.005') mat.map = cloth.shirt || null;
-        mat.normalMap = cloth.nor_gl;
-        mat.normalScale.set(0.28, 0.28);
-      }
-    } else if (SKIN.has(mat.name)) {
-      mat.color.lerp(new THREE.Color(0xc98e76), 0.3);
-      mat.roughness = 0.59;
-    } else if (SCLERA.has(mat.name) || mat.name.startsWith('EyeBlack')) {
-      if (SCLERA.has(mat.name)) mat.color.setHex(0xd6cfc5);
-      else mat.color.setHex(0x201a16);
-      mat.roughness = 0.29;
-    }
-    portraitSurface(mat);
-  });
+  return { scene, clips: { walk, stand }, arm: name, s: 1, off: new THREE.Vector3() };
 }
 
 /** 読み込んだモデルを登録する（無ければコード生成の簡易モデルを使う） */
@@ -550,22 +446,13 @@ export function setCharacterModels(m) {
       }
     }
     if (m.people) {
-      const sc = m.people.scene, clip = m.people.animations[0], arms = ['Armature_175', 'Armature__94'];
-      protos.people = arms.map((name, i) => {
-        const arm = sc.getObjectByName(name), names = new Set(); arm.traverse((o) => names.add(o.name));
-        const walk = new THREE.AnimationClip('walk' + i, clip.duration, clip.tracks.filter((t) => names.has(t.name.slice(0, t.name.lastIndexOf('.')))));
-        const p = prep(sc, { walk }, i ? 1.63 : 1.76, name); p.hide = arms[1 - i]; p.arm = name;
-        standingPose(p,arm,walk,i===1);
-        return p;
-      });
-      shadePeople(sc);
+      protos.people = ['Man', 'Woman'].map((name, i) => resident(m.people, name, i));
     }
   } catch (e) { console.warn('character models unavailable', e); }
 }
 
 function spawn(proto) {
   const root = cloneSkinned(proto.scene);
-  if (proto.hide) root.getObjectByName(proto.hide).visible = false;
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.name !== 'Vibrissae';
@@ -785,28 +672,43 @@ export function makePerson(i = 0) {
   const top = root.getObjectByName(p.arm);
   const pair = part => ['Left', 'Right'].map(side => new RegExp('^mixamorig' + side + part + '_[0-9]+$'));
   const B = rig(m, top, {
+    neck: /^mixamorigNeck_\d+$/,
     spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/,
     hips: /^mixamorigHips_\d+$/, thighs: pair('UpLeg'), shins: pair('Leg'), feet: pair('Foot'),
     arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/,
   });
   const aim = reachingArm(B);
   const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
-  let squat = 0, lean = 0;
-  const fingers = [];
-  top.traverse((o) => {
-    if (o.isBone && /RightHand(Index|Middle|Ring|Pinky)[12]_/.test(o.name)) fingers.push(o);
-  });
-  const originals = fingers.map((bone) => bone.quaternion.clone());
-  const bend = new THREE.Quaternion();
-  const axis = new THREE.Vector3(1, 0, 0);
+  let squat = 0, lean = 0, gaze = 0, table = null;
+  const head = new THREE.Vector3();
+  const shoulder = B.arms[1], shoulderRest = shoulder.position.clone();
+  // Keep a head-sized clearance from the closest edge during the whole
+  // crouch, including the recovery if the cat escapes mid-reach.
+  function clearTable() {
+    if (!table) return;
+    const { x0, x1, z0, z1, y1 } = table;
+    for (let j = 0; j < 9; j++) {
+      B.head[0].localToWorld(head.set(0, .045, .018));
+      const dx = head.x - THREE.MathUtils.clamp(head.x, x0, x1);
+      const dz = head.z - THREE.MathUtils.clamp(head.z, z0, z1);
+      const gap = Math.hypot(dx, dz, Math.max(0, head.y - y1));
+      if (gap >= .235) break;
+      // Rotate the trunk back around the waist, leaving both feet planted.
+      const lift = Math.min(.15, (.24 - gap) * 2.3);
+      twist(B.spine[0], root, 1, 0, 0, -lift);
+      twist(B.neck[0], root, 1, 0, 0, lift * .52);
+    }
+  }
+  const face = portraitSurface(top, i % 2);
+  const curl = B.tip[0].parent;
   let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 1;
-  return { group: m.group, setDistance: m.detail.setDistance, dispose: m.dispose, update(dt, sp, o = {}) {
+  return { group: m.group, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
     T += dt;
     idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
     a.timeScale = sp < 0.1 ? .35 : Math.min(2.4,sp/1.25);
-    a.setEffectiveWeight(.86*(1-idle));
-    m.acts.stand.setEffectiveWeight(.14+.86*idle);
-    fingers.forEach((bone, i) => bone.quaternion.copy(originals[i]));
+    a.setEffectiveWeight(1-idle);
+    m.acts.stand.setEffectiveWeight(idle);
+    curl.quaternion.identity();
     m.reset();
     m.mixer.update(dt);
     // A constant clip can skip rewriting unchanged tracks. Restore only the
@@ -819,25 +721,20 @@ export function makePerson(i = 0) {
     down += ((o.chase ? 1 : 0) - down) * k;
 
     look += ((o.look || 0) - look) * k;
+    gaze += (THREE.MathUtils.clamp(o.pitch || 0, -.36, 1.05) - gaze) * k;
 
-    m.detail.expression(dt, down);
-    bend.setFromAxisAngle(axis, 0.14 * down - 0.23 * reach);
-    fingers.forEach((finger, i) => {
-      originals[i].copy(finger.quaternion);
-      finger.quaternion.multiply(bend);
-    });
+    face.update(dt);
+    curl.rotation.z = 0.16 * (1 - reach) + 0.24 * THREE.MathUtils.smoothstep(o.reach || 0, .82, 1);
     const stride = a.time / dur * Math.PI * 2;
-    const phase = a.time / dur * p.ground.length, frame = Math.floor(phase);
-    const floor = THREE.MathUtils.lerp(p.ground[frame%p.ground.length], p.ground[(frame+1)%p.ground.length], phase-frame);
-    m.inner.position.y = THREE.MathUtils.lerp(floor,p.off.y,idle);
+    m.inner.position.copy(p.off);
     // 膝を曲げた分だけ腰を下げ、足首が元の位置に残るようにする。
-    m.inner.position.x = p.off.x;
-    m.inner.position.z = p.off.z;
     const target = o.target;
     const progress = target ? THREE.MathUtils.smoothstep(o.reach, 0, 0.9) : 0;
     const depth = target ? clamp01((0.9 - target.y) / 0.9) : 0;
-    squat += (((o.crouch || 0) * 0.92 || depth * 0.7 * progress) - squat) * Math.min(1, dt * 14);
-    lean += ((0.68 + 0.45 * depth - 0.33 * (o.crouch || 0)) * progress - lean) * Math.min(1, dt * 14);
+    if (o.table) table = o.table;
+    else if (squat < .01 || target) table = null;
+    squat += (((o.crouch || 0) * 1.06 || depth * 0.7 * progress) - squat) * Math.min(1, dt * 14);
+    lean += ((0.68 + 0.45 * depth - 0.56 * (o.crouch || 0)) * progress - lean) * Math.min(1, dt * 14);
     if ((squat > 0.001 || lean > 0.001) && B.feet.length === 2) {
       m.group.worldToLocal(B.feet[0].getWorldPosition(ankle));
       twist(B.hips[0], root, 1, 0, 0, lean);
@@ -857,11 +754,30 @@ export function makePerson(i = 0) {
     // 追跡中は腕を振り、手が届く距離で片手を前に出す。
     twist(B.arms[0], root, 1, 0, 0, 0.28 * reach - 0.06 * down * Math.sin(stride));
     twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * down * Math.sin(stride));
-    twist(B.fore[1], root, 1, 0, 0, -0.26 * reach);
-    twist(B.head[0], root, 1, 0, 0, 0.2 * down - 0.75 * lean - 0.25 * squat);
+    const jog = THREE.MathUtils.smoothstep(sp, 1.35, 2.55) * (1 - reach);
+    twist(B.fore[0], root, 1, 0, 0, -.57 * jog);
+    twist(B.fore[1], root, 1, 0, 0, -.26 * reach - .57 * jog);
+    // Let the neck share the turn. Compensate for the forward tilt of
+    // the torso so the face stays directed toward the cat when crouching.
+    const pitch = .63 * gaze - .09 * down - .71 * lean - .24 * squat - .16 * reach;
+    twist(B.neck[0], root, 1, 0, 0, pitch * .34);
+    twist(B.head[0], root, 1, 0, 0, pitch * .66);
+    twist(B.neck[0], root, 0, 1, 0, .22 * look);
     twist(B.arms[0], root, 1, 0, 0, -lean + 0.48 * squat);
     twist(B.fore[0], root, 1, 0, 0, -1.14 * squat);
+    twist(B.head[0], root, 0, 1, 0, 0.62 * look + Math.sin(T * 0.54) * 0.096 * idle * (1 - down));
+    // Lower the reaching shoulder and open the other arm outside the knee.
+    const stretch = squat * reach;
+    const shoulderTurn = .53 * stretch;
+    shoulder.position.copy(shoulderRest);
+    shoulder.position.z += .045 * stretch;
+    shoulder.position.y -= .036 * stretch;
+    twist(B.arms[0], root, 0, 0, 1, .23 * squat);
+    twist(B.spine2[0], root, 0, 0, 1, .38 * stretch);
+    twist(B.neck[0], root, 0, 0, 1, -.28 * stretch);
+    twist(B.spine2[0], root, 0, 1, 0, shoulderTurn);
+    twist(B.head[0], root, 0, 1, 0, -shoulderTurn);
+    clearTable();
     if (target) aim(target, m.group.rotation.y, progress);
-    twist(B.head[0], root, 0, 1, 0, 0.65 * look + Math.sin(T * 0.54) * 0.096 * idle * (1 - down));
   } };
 }

@@ -1,9 +1,9 @@
 // ねこハウスチェイス — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=11';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=12';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=11';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=11';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=12';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -613,7 +613,9 @@ function updatePerson(p, dt, surface) {
     reach: p.grab || (chase && sees && !surface && cat.y <= WAIST ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0),
     crouch: under && p.grab ? Math.min(1, p.grab * 1.6) : 0,
     target: p.grab ? cat : null,
-    look: chase ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), p.yaw), -0.7, 0.7) : 0,
+    table: p.grab && under ? surface : null,
+    look: chase && sees ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), p.yaw), -0.7, 0.7) : 0,
+    pitch: chase && sees ? Math.atan2(p.eye - cat.y - .17, dist) : 0,
   });
   return catching;
 }

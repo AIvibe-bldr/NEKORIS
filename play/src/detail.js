@@ -3,45 +3,15 @@ import * as THREE from '../vendor/three.module.min.js';
 // The GLBs keep the original topology for distant views. Geometry is shared across clones.
 const farGeometry = new WeakMap();
 
-// 裾が腰に引かれて膝を突き抜けないよう、裾側の重みを左右の太ももへ移す。
-function adjustSkirt(geometry, skeleton) {
-  const { position, skinIndex, skinWeight } = geometry.attributes;
-  const hips = skeleton.bones.findIndex(bone => /^mixamorigHips_/.test(bone.name));
-  const thighs = skeleton.bones.map(bone => /UpLeg_/.test(bone.name));
-  for (let i = 0; i < position.count; i++) {
-    const blend = 0.73 * (1 - THREE.MathUtils.smoothstep(position.getY(i), 1.75, 2.45));
-    if (!blend) continue;
-    let hipIndex = -1, legs = 0;
-    for (let j = 0; j < 4; j++) {
-      const bone = skinIndex.getComponent(i, j);
-      if (bone === hips && skinWeight.getComponent(i, j)) hipIndex = j;
-      if (thighs[bone]) legs += skinWeight.getComponent(i, j);
-    }
-    if (hipIndex < 0 || legs <= 0) continue;
-    const w = skinWeight.getComponent(i, hipIndex);
-    skinWeight.setComponent(i, hipIndex, w * (1 - blend));
-    for (let j = 0; j < 4; j++) {
-      if (thighs[skinIndex.getComponent(i, j)]) {
-        skinWeight.setComponent(i, j, skinWeight.getComponent(i, j) * (1 + w * blend / legs));
-      }
-    }
-  }
-}
-
 export async function loadDetails(gltf) {
   const loads = [];
   gltf.scene.traverse((node) => {
-    const skirt = node.isSkinnedMesh && node.material.name === 'Midnight wool';
-    if (skirt) adjustSkirt(node.geometry, node.skeleton);
     const index = node.userData.farMesh;
     if (!node.isMesh || !Number.isInteger(index)) return;
     loads.push(gltf.parser.getDependency('mesh', index).then(({ geometry }) => {
       if (node.geometry.hasAttribute('color') && !geometry.hasAttribute('color')) {
         const white = new Uint8Array(geometry.attributes.position.count * 3).fill(255);
         geometry.setAttribute('color', new THREE.BufferAttribute(white, 3, true));
-      }
-      if (skirt && geometry.attributes.skinWeight !== node.geometry.attributes.skinWeight) {
-        adjustSkirt(geometry, node.skeleton);
       }
       farGeometry.set(node.geometry, geometry);
     }));
@@ -52,7 +22,7 @@ export async function loadDetails(gltf) {
 
 // Hysteresis prevents rapid changes at the distance threshold.
 export function detailControl(group, range) {
-  const meshes = [], extras = [], faces = [];
+  const meshes = [], extras = [];
   group.traverseVisible((node) => {
     if (node.userData.nearOnly) {
       extras.push(node);
@@ -61,10 +31,8 @@ export function detailControl(group, range) {
     if (!node.isMesh) return;
     const far = farGeometry.get(node.geometry);
     if (far) meshes.push({ node, near: node.geometry, far });
-    if (node.morphTargetDictionary?.Blink !== undefined) faces.push(node);
   });
   let close = true;
-  let nextBlink = 1.4 + Math.random() * 3;
   return {
     setDistance(distance, mobile, fur) {
       const threshold = range * (mobile ? 0.68 : 1) * (close ? 1.12 : 1);
@@ -74,17 +42,6 @@ export function detailControl(group, range) {
         close = show;
       }
       for (const o of extras) o.visible = close && (!o.userData.shell || fur);
-    },
-    expression(dt, alert) {
-      nextBlink -= dt;
-      if (nextBlink < -0.18) nextBlink = 2.1 + Math.random() * 3.7;
-      if (!close) return;
-      const blink = nextBlink < 0 ? Math.sin(-nextBlink * Math.PI / 0.18) ** 2 : 0;
-      for (const o of faces) {
-        const weights = o.morphTargetInfluences;
-        weights[0] = blink;
-        weights[1] = alert;
-      }
     },
   };
 }
@@ -102,26 +59,52 @@ function surface(mat, key, code, roughness, light = '') {
   };
 }
 
-export function portraitSurface(mat) {
-  if (mat.name === 'womanhair' || mat.name === 'man_hair') {
-    mat.roughness = .54;
-    surface(mat, 'hair', `
-      float t = vRest.x * 1180. + vRest.z * 641. + sin(vRest.y * 8.)*8.;
-      float contrast = 1.0/(1.0+fwidth(t)*.35);
-      diffuseColor.rgb *= 1. + contrast * (.32*sin(t) + .19*sin(t*.53));
-    `, '', 'outgoingLight += vec3(.028,.016,.008) * pow(1.-abs(dot(normal,normalize(vViewPosition))), 2.);');
-  } else if (mat.name.startsWith('EyeBlack')) {
-    mat.color.setHex(0x39251d);
-    surface(mat, 'iris', `
-      bool leftFace = vRest.x > 2.;
-      vec2 eye = leftFace ? vec2(4.026,3.788) : vec2(-.001,4.056);
-      vec2 offset = vRest.xy-eye;
-      offset.x -= sign(offset.x) * (leftFace ? .084 : .079);
-      float iris = 1.0-smoothstep(.018,.024,length(offset));
-      diffuseColor.rgb *= .24 + .86 * iris * smoothstep(.007,.012,length(offset));
-      float reflex = 1.0 - smoothstep(.0015,.0046,length(offset-vec2(-.005,.005)));
-    `, 'roughnessFactor = mix(.8,.17,iris);', 'outgoingLight += vec3(.82,.86,.93) * reflex;');
-  }
+// Eyes are part of each textured face. Use the unposed coordinates so the
+// eyelids and small corneal highlights follow the head through every pose.
+export function portraitSurface(root, woman) {
+  const face = root.getObjectByName(root.name + 'Surface');
+  const mat = face.material = face.material.clone();
+  const lid = { value: 0 };
+  surface(mat, root.name + 'Portrait', `
+    // _SEAM holds the seam blend and the sleeve mask for the fitted rig.
+    vec3 cloth = ${woman ? 'vec3(.214,.216,.142)' : 'vec3(.706,.626,.604)'};
+    vec3 trousers = ${woman ? 'vec3(.628,.491,.402)' : 'vec3(.018,.016,.024)'};
+    vec3 cuff = mix(vec3(.52,.26,.17),cloth,smoothstep(${woman ? '.966,.99' : '.854,.865'},vRest.y));
+    vec3 side = mix(trousers,cloth,smoothstep(${woman ? '.925,.942' : '.962,.978'},vRest.y));
+    diffuseColor.rgb = mix(diffuseColor.rgb,mix(side,cuff,vSeam.g)*.87,vSeam.r);
+    vec2 eye = vRest.xy - ${woman ? 'vec2(-.003,1.494)' : 'vec2(.002,1.612)'};
+    eye.x = abs(eye.x) - ${woman ? '.031' : '.034'};
+    float front = smoothstep(.042,.058,vRest.z);
+    float skin = smoothstep(.07,.22,diffuseColor.r-diffuseColor.b) * smoothstep(.09,.32,diffuseColor.r) * smoothstep(-.23,-.15,eye.y);
+    float head = smoothstep(-.2,-.14,eye.y);
+    float shape = length(eye * vec2(60.,148.));
+    float socket = (1.-smoothstep(.76,1.12,shape)) * front;
+    float glint = (1.-smoothstep(.0004,.0018,length(eye - vec2(-.001,.0016)))) * socket;
+    float crease = smoothstep(.0002,.0013,abs(eye.y+.0025-15.*eye.x*eye.x));
+    vec3 closed = mix(vec3(.061,.027,.021),vec3(.56,.31,.215),crease);
+    diffuseColor.rgb = mix(diffuseColor.rgb,closed,uLid*socket);
+  `, `
+    roughnessFactor = mix(.85-.23*skin,.33,socket*(1.-uLid));
+  `, `
+    // A warm diffuse fill softens the hard transition on skin in shaded rooms.
+    outgoingLight += diffuseColor.rgb * (vec3(.175,.143,.125)*skin + .056*head);
+    outgoingLight += diffuseColor.rgb * .075 * vSeam.b;
+    outgoingLight += vec3(.42,.48,.51) * glint * (1.-uLid);
+  `);
+  const prepare = mat.onBeforeCompile;
+  mat.onBeforeCompile = shader => {
+    prepare(shader);
+    shader.uniforms.uLid = lid;
+    shader.vertexShader = 'attribute vec3 _seam; varying vec3 vSeam;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = _seam;');
+    shader.fragmentShader = 'uniform float uLid; varying vec3 vSeam;\n' + shader.fragmentShader;
+  };
+  let timer = 1 + 3 * Math.random();
+  return { dispose: () => mat.dispose(), update(dt) {
+    timer -= dt;
+    if (timer < -.18) timer = 2.1 + 3.7 * Math.random();
+    lid.value = timer < 0 ? Math.sin(-timer * Math.PI / .18) ** 2 : 0;
+  } };
 }
 
 export function whiskers() {

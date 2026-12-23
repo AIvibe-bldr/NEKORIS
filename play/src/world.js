@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?v=11';
-import { loadDetails } from './detail.js?v=11';
+import { dressLounge } from './lounge.js?v=12';
+import { loadDetails } from './detail.js?v=12';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -811,7 +811,8 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
   }
   for (const id of ['people', 'dog', 'cat', 'street_rat']) {
     jobs.push(async () => {
-      const gltf = await L.loadAsync(root + 'characters/' + id + '.glb');
+      const file = id === 'people' ? 'residents' : id;
+      const gltf = await L.loadAsync(root + 'characters/' + file + '.glb');
       chars[id] = await loadDetails(gltf);
     });
   }
@@ -838,17 +839,8 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
   }
   // 人物の服地（デニム）
   const cloth = {};
-  await Promise.all([['diff', true], ['nor_gl', false]].map(([k, srgb]) => TL.loadAsync(`${root}textures/denim_fabric/denim_fabric_${k}_1k.jpg`).then((t) => {
+  if (!chars.people) await Promise.all([['diff', true], ['nor_gl', false]].map(([k, srgb]) => TL.loadAsync(`${root}textures/denim_fabric/denim_fabric_${k}_1k.jpg`).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); if (srgb) t.colorSpace = THREE.SRGBColorSpace; cloth[k] = t; }).catch(() => {})));
-  try {
-    const weave = await TL.loadAsync(root + 'textures/shirt-weave.jpg');
-    weave.colorSpace = THREE.SRGBColorSpace;
-    weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
-    weave.repeat.set(5, 5);
-    cloth.shirt = weave;
-  } catch {
-    // Use the garment's base color when the weave is unavailable.
-  }
   onProgress(1);
   return { rat: chars.street_rat?.scene || null, cloth, chars };
 }
