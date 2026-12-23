@@ -1,8 +1,9 @@
 // ねこハウスチェイス — ゲーム本体
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=10';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=9';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=9';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=10';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=10';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -12,19 +13,24 @@ const rand = (a, b) => a + Math.random() * (b - a);
 
 // ───────────── 描画 ─────────────
 const canvas = $('c');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-const coarse = matchMedia('(pointer: coarse)').matches;
-const isTouch = coarse || 'ontouchstart' in window;
-let pixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.4 : 2);
+const coarse = isTouch || lite;
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: coarse ? 'default' : 'high-performance' });
+let pixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.2 : 2);
 renderer.setPixelRatio(pixelRatio);
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !lite; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fc0f0);
-const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.38;
+if (!lite) {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const room = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(room, 0.04, 0.1, 100, { size: coarse ? 64 : 256 }).texture;
+  scene.environmentIntensity = 0.38;
+  room.dispose();
+  pmrem.dispose();
+}
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
 
-scene.add(new THREE.HemisphereLight(0xe1ecff, 0xbd9173, coarse ? 0.46 : 0.34));
+scene.add(new THREE.HemisphereLight(0xe1ecff, 0xbd9173, lite ? 1.1 : coarse ? 0.46 : 0.34));
 // 太陽は南西の空にあり、窓から室内に差し込む
 const sun = new THREE.DirectionalLight(0xffe7c4, 4.7);
 sun.position.set(-11, 10.5, 13); sun.castShadow = true;
@@ -61,7 +67,7 @@ let perfT = 0, perfN = 0, furShown = true, quality = 'auto';
 function setQuality(mode) {
   quality = mode;
   perfT = perfN = 0;
-  const limit = mode === 'eco' ? 1 : mode === 'high' ? 2 : coarse ? 1.4 : 2;
+  const limit = mode === 'eco' ? 1 : mode === 'high' ? 2 : coarse ? 1.2 : 2;
   // タブレットでも描画バッファを増やしすぎない
   pixelRatio = Math.min(devicePixelRatio || 1, limit, Math.sqrt(3500000 / (VW * VH)));
   renderer.setPixelRatio(pixelRatio);
@@ -73,7 +79,7 @@ function setQuality(mode) {
 }
 let cached;
 try { cached = localStorage.getItem('nekoris.graphics'); } catch {}
-setQuality(['high','eco'].includes(cached) ? cached : 'auto');
+setQuality(lite ? 'eco' : ['high','eco'].includes(cached) ? cached : 'auto');
 for (const button of document.querySelectorAll('[data-quality]')) {
   button.onclick = () => {
     setQuality(button.dataset.quality);
@@ -92,8 +98,6 @@ function adaptQuality(rawDt) {
 }
 
 // ───────────── 音 ─────────────
-let ac = null;
-function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } } if (ac && ac.state === 'suspended') ac.resume(); return ac; }
 function tone(type, f0, f1, dur, vol = 0.15, delay = 0) {
   if (!ac) return; const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
@@ -122,12 +126,8 @@ const sfx = {
 // ───────────── 入力 ─────────────
 const input = { x: 0, y: 0, dash: false, jumpBuf: 0, camDragT: 9 };
 const keys = new Set();
-if (isTouch) document.body.classList.add('touch');
 window.addEventListener('keydown', (e) => {
-  if (!$('info').hidden) {
-    if (e.code === 'Escape') guide(false);
-    return;
-  }
+  if (game.state === 'title') return;
   if (e.code === 'Escape' && !e.repeat) {
     if (game.state === 'pause') resume();
     else if (game.state === 'play') pause();
@@ -223,6 +223,8 @@ $('pause').onclick = pause;
 $('resume').onclick = () => { expandScreen(); resume(); };
 window.addEventListener('resize', resize);
 window.visualViewport?.addEventListener('resize', resize);
+document.addEventListener('fullscreenchange', resize);
+document.addEventListener('webkitfullscreenchange', resize);
 window.addEventListener('pagehide', pause);
 function readInput(dt) {
   let x = stick.x, y = stick.y;
@@ -583,88 +585,25 @@ function step(dt) {
   }
 }
 
-const HELP = `<p>おうちの中でネズミをぜんぶつかまえよう。<br>イヌと人に見つかったら、すばやく逃げて！</p><ul>
-<li>🕹️ 移動：${isTouch ? '画面左をドラッグ' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー'}</li>
-<li>⤴️ ジャンプ：${isTouch ? 'ジャンプボタン' : '<kbd>Space</kbd>'}　💨 ダッシュ：${isTouch ? 'ダッシュボタン長押し' : '<kbd>Shift</kbd>'}</li>
-<li>🎥 視点：${isTouch ? '画面右をドラッグ（ダッシュ中はボタンから指をずらす）' : 'マウスドラッグ / <kbd>Q</kbd><kbd>E</kbd>'}</li>
-<li>🐕 イヌはテーブルや棚の上までは届かない。あきらめるまで待とう</li>
-<li>🧍 人は手が届くので、高い所でも油断しないで</li>
-<li>🙈 壁や家具のかげに隠れれば、イヌにも人にも見つからない</li>
-<li>🐭 ベッドやソファの下に逃げ込んだネズミは、出てくるまで手が出せない</li></ul>`;
-$('oBody').innerHTML = '<p>おうちのネズミをぜんぶつかまえよう！</p>';
-$('instructions').innerHTML = HELP;
-function guide(open) {
-  $('info').hidden = !open;
-  $('overlay').classList.toggle('reading', open);
-  $(open ? 'back' : 'guide').focus();
-  $('panel').scrollTop = 0;
-}
-$('guide').onclick = () => guide(true);
-$('back').onclick = () => guide(false);
-// 実写素材の読み込み（終わるまでスタートを待つ。失敗しても簡易表示で遊べる）
 let ratProto = null;
-{
-  const btn = $('oBtn'); btn.disabled = true; btn.textContent = '読み込み中… 0%';
-  loadAssets(scene, (p) => { btn.textContent = `読み込み中… ${Math.round(p * 100)}%`; })
-    .then((a) => {
-      ratProto = a.rat; setCloth(a.cloth); setCharacterModels(a.chars);
-    }).catch(error => console.warn('モデルの読み込みに失敗しました', error))
-    .then(() => {
-      // 読み込み完了後に一度だけ作成する。簡易モデルは読み込み失敗時のみ使用。
-      cat.model = makeCat();
-      scene.add(cat.model.group);
-      btn.disabled = false;
-      btn.textContent = 'スタート';
-      window.__ready = true;
-    });
-}
-const screenRoot = document.documentElement;
-const fullscreenButton = $('fullscreen');
-const installed = () => navigator.standalone ||
-  matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches ||
-  window.Capacitor?.isNativePlatform();
-const inFullscreen = () => document.fullscreenElement || document.webkitFullscreenElement;
-const canExpand = () => (document.fullscreenEnabled && screenRoot.requestFullscreen) ||
-  (document.webkitFullscreenEnabled && screenRoot.webkitRequestFullscreen);
-
-function syncScreen() {
-  const active = inFullscreen();
-  fullscreenButton.hidden = !!active || !!installed() || !canExpand();
-  $('screenHint').hidden = !!active || !!installed() || !!canExpand();
-  requestAnimationFrame(resize);
+export async function prepare(progress) {
+  const assets = await loadAssets(scene, progress, coarse, lite);
+  ratProto = assets.rat;
+  setCloth(assets.cloth);
+  setCharacterModels(assets.chars);
+  cat.model = makeCat();
+  scene.add(cat.model.group);
+  window.__ready = true;
 }
 
-async function expandScreen() {
-  if (inFullscreen() || installed() || !canExpand()) return;
-  try {
-    if (document.fullscreenEnabled && screenRoot.requestFullscreen) {
-      await screenRoot.requestFullscreen({ navigationUI: 'hide' });
-    } else {
-      await screenRoot.webkitRequestFullscreen();
-    }
-  } catch {
-    $('screenHint').hidden = false;
-    return;
-  }
-  if (isTouch && inFullscreen()) {
-    try { await screen.orientation?.lock?.('landscape'); } catch { /* 端末の向きに追従 */ }
-  }
-}
-
-fullscreenButton.onclick = expandScreen;
-document.addEventListener('fullscreenchange', syncScreen);
-document.addEventListener('webkitfullscreenchange', syncScreen);
-syncScreen();
-
-$('oBtn').addEventListener('click', () => {
-  expandScreen();
+export function start() {
+  resize();
   last = performance.now();
   $('overlay').classList.remove('home');
   $('oBtn').blur();
-  audio();
   if (game.state === 'clear') startLevel(game.level + 1);
   else { game.score = 0; game.lives = 5; startLevel(1); }
-});
+}
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); last = performance.now(); });
 
 // ───────────── メインループ ─────────────
@@ -694,5 +633,3 @@ function frame(now) {
 requestAnimationFrame(frame);
 
 window.__game = { camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { camYaw = y; if (p != null) camPitch = p; input.camDragT = 0; } };
-
-if ('serviceWorker' in navigator && location.protocol === 'https:' && !window.Capacitor?.isNativePlatform()) navigator.serviceWorker.register('./service-worker.js').catch(() => {});

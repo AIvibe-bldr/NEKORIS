@@ -19,10 +19,23 @@ h1 em{font-style:normal;color:#e84a31}
 #guide,#back{background:none;border:0;font:bold min(1.44cqw,3.4cqh) system-ui;padding:2cqh;color:inherit;cursor:pointer;text-decoration:underline;text-underline-offset:5px}
 #guide{display:none}
 .home #guide{display:block;margin:auto}
-#overlay.reading #panel{background:var(--ink);color:white;width:min(92%,700px);margin:auto;padding:12px 20px;max-height:94%;touch-action:pan-y}
+/* Safari でも、説明を開いた間だけ縦のスワイプを許可する。 */
+html:has(#overlay.reading), body:has(#overlay.reading) {touch-action:pan-y}
+@supports (height: 100dvh) {
+  #app:has(#overlay.home) {height:100dvh}
+}
+#overlay:not(.home) .art, #overlay.reading .art {display:none}
+#overlay.reading #panel{background:var(--ink);color:white;width:min(92%,700px);margin:auto;padding:0 18px 18px;max-height:100%;touch-action:pan-y}
 .reading #panel>:not(#info){display:none}
 #info *{touch-action:pan-y}
-#back{position:sticky;top:0;background:var(--ink);color:var(--sun)}
+#back{display:block;position:sticky;top:0;z-index:1;width:100%;padding:12px 4px;text-align:left;background:var(--ink);color:var(--sun);border-bottom:1px solid #ffffff30}
+#overlay.reading #instructions p {font-size:15px;line-height:1.55;margin:12px 0}
+#overlay.reading #instructions ul {font-size:14px;line-height:1.65}
+#instructions li {margin:8px 0}
+#overlay.reading #credit {font-size:12px;overflow-wrap:anywhere;color:#d1c8bb}
+#overlay.reading #credit a {display:inline-block;padding-block:5px}
+#overlay.reading #info {touch-action:pan-y}
+#overlay.home #oBody .load-error {color:#952e16;font-size:14px;margin:6px 0}
 #stats span,#map,.tb,#stam{border:2px solid #fff6dccc;box-shadow:0 3px 10px #13132944}
 #stats span,.tb{background:#202542eb;color:var(--cream)}
 #stats #sMice,#bJump{background:var(--sun);color:var(--ink)}

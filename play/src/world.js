@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?v=9';
-import { loadDetails } from './detail.js?v=9';
+import { dressLounge } from './lounge.js?v=10';
+import { loadDetails } from './detail.js?v=10';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -783,15 +783,40 @@ export function buildWorld(scene, mobile = false) {
 }
 
 /** 実写の3Dモデル・テクスチャを読み込んで差し替える。失敗したものは簡易版のまま残る */
-export async function loadAssets(scene, onProgress) {
+export async function loadAssets(scene, onProgress, mobile = false, lite = false) {
   const L = new GLTFLoader(), TL = new THREE.TextureLoader(), models = {};
-  const ids = [...new Set(slots.map((s) => s.id))], chars = {};
-  let done = 0; const total = ids.length + texJobs.length + 4, tick = () => onProgress(++done / total);
-  await Promise.all([
-    ...ids.map((id) => L.loadAsync(`assets/glb/${id}.glb`).then(loadDetails).then((g) => { models[id] = g.scene; }).catch(() => {}).then(tick)),
-    ...texJobs.map((j) => TL.loadAsync(j.url).then(j.apply).catch(() => {}).then(tick)),
-    ...['cat', 'dog', 'people', 'street_rat'].map((id) => L.loadAsync(`assets/characters/${id}.glb`).then(loadDetails).then((g) => { chars[id] = g; }).catch(() => {}).then(tick)),
-  ]);
+  const root = mobile ? 'assets/mobile/' : 'assets/';
+  const ids = [...new Set(slots.map(s => s.id))];
+  const chars = {};
+  const jobs = [];
+  for (const id of ids) {
+    if (lite && !id.startsWith('lounge-')) continue;
+    jobs.push(async () => {
+      const gltf = await L.loadAsync(root + 'glb/' + id + '.glb');
+      models[id] = gltf.scene;
+    });
+  }
+  for (const job of texJobs) {
+    if (lite && /_(nor_gl|arm)_1k/.test(job.url)) continue;
+    jobs.push(async () => job.apply(await TL.loadAsync(job.url.replace(/^assets\//, root))));
+  }
+  for (const id of ['people', 'dog', 'cat', 'street_rat']) {
+    jobs.push(async () => {
+      const gltf = await L.loadAsync(root + 'characters/' + id + '.glb');
+      chars[id] = await loadDetails(gltf);
+    });
+  }
+  // 同時に展開する GLB と画像の数を制限し、Safari のメモリ使用量のピークを抑える。
+  let next = 0, done = 0;
+  async function worker() {
+    while (next < jobs.length) {
+      const load = jobs[next++];
+      try { await load(); }
+      catch (error) { console.warn('簡易モデルまたは標準の材質を使用します', error); }
+      onProgress(++done / (jobs.length + 1));
+    }
+  }
+  await Promise.all(Array.from({ length: lite ? 1 : mobile ? 2 : 6 }, worker));
   const size = new THREE.Vector3(), bb = new THREE.Box3();
   for (const s of slots) {
     const src = models[s.id]; if (!src) continue;
@@ -804,10 +829,10 @@ export async function loadAssets(scene, onProgress) {
   }
   // 人物の服地（デニム）
   const cloth = {};
-  await Promise.all([['diff', true], ['nor_gl', false]].map(([k, srgb]) => TL.loadAsync(`assets/textures/denim_fabric/denim_fabric_${k}_1k.jpg`).then((t) => {
+  await Promise.all([['diff', true], ['nor_gl', false]].map(([k, srgb]) => TL.loadAsync(`${root}textures/denim_fabric/denim_fabric_${k}_1k.jpg`).then((t) => {
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); if (srgb) t.colorSpace = THREE.SRGBColorSpace; cloth[k] = t; }).catch(() => {})));
   try {
-    const weave = await TL.loadAsync('assets/textures/shirt-weave.jpg');
+    const weave = await TL.loadAsync(root + 'textures/shirt-weave.jpg');
     weave.colorSpace = THREE.SRGBColorSpace;
     weave.wrapS = weave.wrapT = THREE.RepeatWrapping;
     weave.repeat.set(5, 5);
@@ -815,5 +840,6 @@ export async function loadAssets(scene, onProgress) {
   } catch {
     // Use the garment's base color when the weave is unavailable.
   }
+  onProgress(1);
   return { rat: chars.street_rat?.scene || null, cloth, chars };
 }
