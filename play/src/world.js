@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?v=13';
-import { loadDetails } from './detail.js?v=13';
+import { dressLounge } from './lounge.js?v=14';
+import { loadDetails } from './detail.js?v=14';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -109,6 +109,32 @@ export function rayT(ax, az, bx, bz, cam = false, catY = 0) {
   return best;
 }
 export const los = (ax, az, bx, bz) => rayT(ax, az, bx, bz) >= 1;
+
+// Sweep the camera along the requested 3D segment. A padded box protects
+// the near plane even when the lens is next to a thin tabletop or window.
+export function cameraFraction(x, y, z, dx, dy, dz) {
+  let fraction = 1;
+  const pad = .09;
+  function clip(b) {
+    const x0 = b.x0 - pad - x, x1 = b.x1 + pad - x;
+    const z0 = b.z0 - pad - z, z1 = b.z1 + pad - z;
+    if ((x0 > 0 && dx < x0) || (x1 < 0 && dx > x1) ||
+        (z0 > 0 && dz < z0) || (z1 < 0 && dz > z1)) return;
+    const y0 = (b.y0 ?? 0) - pad - y, y1 = (b.y1 ?? WALL_H) + pad - y;
+    if ((y0 > 0 && dy < y0) || (y1 < 0 && dy > y1)) return;
+    const enter = Math.max(dx ? (dx > 0 ? x0 : x1) / dx : -Infinity,
+      dy ? (dy > 0 ? y0 : y1) / dy : -Infinity,
+      dz ? (dz > 0 ? z0 : z1) / dz : -Infinity);
+    if (enter < 0 || enter >= fraction) return;
+    const exit = Math.min(dx ? (dx > 0 ? x1 : x0) / dx : Infinity,
+      dy ? (dy > 0 ? y1 : y0) / dy : Infinity,
+      dz ? (dz > 0 ? z1 : z0) / dz : Infinity);
+    if (enter <= exit) fraction = enter;
+  }
+  for (const b of boxes) clip(b);
+  for (const b of camBoxes) clip(b);
+  return fraction;
+}
 
 /** 立体的な見通し：目(a)からネコ(b)までの間に壁や家具がなければ true */
 export function sightClear(ax, ay, az, bx, by, bz) {

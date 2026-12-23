@@ -1,10 +1,10 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=13';
-import { createRadar } from './radar.js?v=13';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=14';
+import { createRadar } from './radar.js?v=14';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=13';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=13';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=14';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=14';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -125,7 +125,7 @@ const sfx = {
 };
 
 // ───────────── 入力 ─────────────
-const input = { x: 0, y: 0, dash: false, jumpBuf: 0, camDragT: 9 };
+const input = { x: 0, y: 0, dash: false, jumpBuf: 0 };
 const keys = new Set();
 window.addEventListener('keydown', (e) => {
   if (game.state === 'title') return;
@@ -135,6 +135,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (game.state === 'pause' || e.target instanceof HTMLButtonElement) return;
+  if (e.code === 'KeyR' && !e.repeat) centerView();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) input.jumpBuf = 0.15;
   if ((e.code === 'Enter') && game.state !== 'play') $('oBtn').click();
@@ -143,7 +144,43 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', pause);
 
-let camYaw = Math.PI / 2, camPitch = 0.3, camDist = 1.7;
+const HOME_PITCH = .43;
+let camYaw = Math.PI / 2, camPitch = HOME_PITCH, camDist = 1.7, centering = null;
+const sensitivity = $('sensitivity'), distance = $('distance');
+for (const slider of [sensitivity, distance]) {
+  const key = 'nekoris.' + slider.id;
+  try {
+    const value = localStorage.getItem(key);
+    if (value !== null) slider.value = value;
+  } catch {}
+  slider.oninput = () => {
+    $(slider.id + 'Value').value = slider.value + '%';
+    try { localStorage.setItem(key, slider.value); } catch {}
+  };
+  slider.oninput();
+}
+function centerView() {
+  if (game.state !== 'play') return;
+  centering = cat.yaw;
+  $('centerView').blur();
+}
+$('centerView').onclick = centerView;
+function rotateView(dx, dy, touch) {
+  if (!dx && !dy) return;
+  centering = null;
+  // A swipe across the free half of the screen can turn a full 180 degrees.
+  const gain = sensitivity.valueAsNumber / 100;
+  const horizontal = touch ? Math.PI / THREE.MathUtils.clamp(VW * .365, 190, 365) : .0058;
+  const vertical = touch ? 1.45 / THREE.MathUtils.clamp(VH * .69, 190, 360) : .0045;
+  camYaw -= dx * horizontal * gain;
+  camPitch = THREE.MathUtils.clamp(camPitch + dy * vertical * gain, -.29, 1.34);
+}
+canvas.addEventListener('wheel', e => {
+  if (game.state !== 'play' || e.ctrlKey || !e.deltaY) return;
+  e.preventDefault();
+  distance.valueAsNumber += Math.sign(e.deltaY) * 5;
+  distance.oninput();
+}, { passive: false });
 const stick = { id: null, ox: 0, oy: 0, x: 0, y: 0 }, look = { id: null, x: 0, y: 0 };
 const stickEl = $('stick'), knob = stickEl.firstElementChild;
 canvas.addEventListener('pointerdown', (e) => {
@@ -162,9 +199,8 @@ canvas.addEventListener('pointermove', (e) => {
     if (m > 1) { dx /= m; dy /= m; }
     stick.x = dx; stick.y = -dy; knob.style.transform = `translate(${dx * 34}px,${dy * 34}px)`;
   } else if (e.pointerId === look.id) {
-    const k = e.pointerType === 'touch' ? 0.007 : 0.005;
-    camYaw -= (q.x - look.x) * k; camPitch = Math.max(0.08, Math.min(1.15, camPitch + (q.y - look.y) * k * 0.7));
-    look.x = q.x; look.y = q.y; input.camDragT = 0;
+    rotateView(q.x - look.x, q.y - look.y, e.pointerType === 'touch');
+    look.x = q.x; look.y = q.y;
   }
 });
 const pUp = (e) => {
@@ -185,8 +221,8 @@ const hold = (el, down, up) => {
   el.addEventListener('pointermove', (e) => {      // ボタンを押したまま指をずらすと視点が回る
     if (id !== e.pointerId) return;
     const q = pt(e);
-    camYaw -= (q.x - px) * 0.007; camPitch = Math.max(0.08, Math.min(1.15, camPitch + (q.y - py) * 0.005));
-    px = q.x; py = q.y; input.camDragT = 0;
+    rotateView(q.x - px, q.y - py, e.pointerType === 'touch');
+    px = q.x; py = q.y;
   });
   const u = (e) => {
     if (e && e.pointerId !== id) return;
@@ -236,9 +272,10 @@ function readInput(dt) {
   const m = Math.hypot(x, y); if (m > 1) { x /= m; y /= m; }
   input.x = x; input.y = y;
   input.dash = touchDash || keys.has('ShiftLeft') || keys.has('ShiftRight');
-  if (keys.has('KeyQ')) { camYaw += dt * 2.2; input.camDragT = 0; }
-  if (keys.has('KeyE')) { camYaw -= dt * 2.2; input.camDragT = 0; }
-  input.jumpBuf -= dt; input.camDragT += dt;
+  const pan = Number(keys.has('KeyE')) - Number(keys.has('KeyQ'));
+  const tilt = Number(keys.has('KeyK')) - Number(keys.has('KeyI'));
+  if (pan || tilt) rotateView(pan * 455 * dt, tilt * 280 * dt, false);
+  input.jumpBuf -= dt;
 }
 
 // ───────────── ゲーム状態 ─────────────
@@ -276,7 +313,7 @@ function clearActors() {
 function resetCat() {
   Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true, dashing: false, coyote: 0 });
   syncCatPose(0);
-  camYaw = cat.yaw; camPitch = 0.47; camDist = 1.5;
+  camYaw = cat.yaw; camPitch = HOME_PITCH; camDist = 1.7; centering = null;
 }
 function startLevel(n) {
   clearInput(); clearActors(); resetCat(); cat.inv = 2;
@@ -293,7 +330,7 @@ function startLevel(n) {
   for (let i = 0; i < nd; i++) {
     const model = makeDog(i), alert = makeAlert(); alert.position.y = 0.95; model.group.add(alert);
     const bl = makeBlob(0.55); bl.scale.set(0.8, 1.3, 1); bl.position.y = 0.011; model.group.add(bl);
-    game.dogs.push({ ...dogStart[i], yaw: Math.PI, r: 0.22, probes: DOG_PROBES, yLo: 0.15, yHi: 0.55, eye: 0.5, state: 'patrol', path: null, pi: 0, wait: 3 + i * 2, ignore: 0, lost: 0, repath: 0, barkT: 0, giveup: 0, timer: 0, lx: 0, lz: 0, spd: 0, cs: Math.min(5.2, 4.1 + n * 0.15), model, alert });
+    game.dogs.push({ ...dogStart[i], yaw: Math.PI, turnRate: 0, waiting: 0, voice: 0, r: 0.22, probes: DOG_PROBES, yLo: 0.15, yHi: 0.55, eye: 0.5, state: 'patrol', path: null, pi: 0, wait: 3 + i * 2, ignore: 0, lost: 0, repath: 0, barkT: 0, giveup: 0, timer: 0, lx: 0, lz: 0, spd: 0, cs: Math.min(5.2, 4.1 + n * 0.15), model, alert });
     scene.add(model.group);
   }
   const manStart = [{ x: 5, z: -1.5 }, { x: -6, z: 5 }, { x: 1.5, z: 5 }];
@@ -371,23 +408,47 @@ function syncCatPose(dt) {
 }
 
 function updateCamera(dt, title) {
-  if (title) camYaw += dt * 0.12;
-  else if (input.camDragT > 1.2 && Math.hypot(cat.vx, cat.vz) > 0.5) {
-    const d = angDiff(cat.yaw, camYaw);
-    if (Math.abs(d) < 2.5) camYaw += d * Math.min(1, dt * 1.4);
+  if (title) camYaw += dt * .12;
+  else if (centering !== null) {
+    const k = 1 - Math.exp(-18 * dt);
+    camYaw = lerpAngle(camYaw, centering, k);
+    camPitch += (HOME_PITCH - camPitch) * k;
+    if (Math.abs(angDiff(centering, camYaw)) + Math.abs(HOME_PITCH - camPitch) < .002) {
+      camYaw = centering; camPitch = HOME_PITCH; centering = null;
+    }
   }
-  const tx = cat.x, ty = cat.y + 0.3, tz = cat.z, D = (VW < VH ? 1.18 : 1.34) + (cat.dashing ? 0.18 : 0);
-  const cp = Math.cos(camPitch), dx = -Math.sin(camYaw) * cp, dy = Math.sin(camPitch), dz = -Math.cos(camYaw) * cp;
-  const t = rayT(tx, tz, tx + dx * (D + 0.25), tz + dz * (D + 0.25), true, cat.y);
-  const want = Math.max(0.3, Math.min(D, (D + 0.25) * t - 0.25));
-  camDist = want < camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 3);
-  // 背後に壁があるときは、しっぽに寄りすぎないよう視点を上げる。
-  const lift = Math.max(0, 1.05 - camDist) * 0.85;
-  const cy = Math.min(WALL_H - 0.2, ty + dy * camDist + (D - camDist) * 0.18 + lift);
-  _pr.x = tx + dx * camDist; _pr.z = tz + dz * camDist;
-  resolveCircle(_pr, 0.22, cy - 0.14, cy + 0.14);            // カメラ自体も壁・家具から離す（横からのめり込み防止）
-  camera.position.set(_pr.x, cy, _pr.z);
-  camera.lookAt(tx, ty + 0.08 - lift * 0.25, tz);
+
+  // Keep the chosen bearing independent of the cat and of collision response.
+  // First cap the desired boom at floor/ceiling height, then test the entire
+  // line back from the cat. This also lets the camera pass under a tabletop.
+  const x = cat.x, z = cat.z, sin = Math.sin(camYaw), cos = Math.cos(camYaw);
+  const roof = ceilingAt(x, z, .10, cat.y + CAT_H);
+  const y = Math.min(cat.y + .265, roof - .115);
+  const reach = (VW < VH ? 1.46 : 1.75) * distance.valueAsNumber / 100;
+  const rise = THREE.MathUtils.clamp(Math.sin(camPitch) * reach, .13 - y, roof - y - .12);
+  const back = Math.sqrt(Math.max(.01, reach * reach - rise * rise));
+  const limit = cameraFraction(x, y, z, -sin * back, rise, -cos * back);
+  const wanted = reach * limit;
+  // Retract immediately, ease out after passing a wall. Never push sideways.
+  camDist = wanted < camDist ? wanted : camDist + (wanted - camDist) * (1 - Math.exp(-6 * dt));
+  let horizontal = back * camDist / reach, height = rise * camDist / reach;
+  if (camDist < 1.15) {
+    // Lift a short boom over the tail. Check the new diagonal too, so the
+    // camera can't cut through a shelf, hanging cabinet or door frame.
+    const lift = 1.09 * (1 - THREE.MathUtils.smoothstep(camDist, .08, 1.15));
+    height = Math.min(roof - y - .105, height + lift);
+    const safe = cameraFraction(x, y, z, -sin * horizontal, height, -cos * horizontal);
+    horizontal *= safe; height *= safe;
+  }
+  _pr.x = x - sin * horizontal; _pr.z = z - cos * horizontal;
+  keepInside(_pr, .22);
+  const eye = y + height;
+  camera.position.set(_pr.x, eye, _pr.z);
+  // Frame the cat below centre. At floor level the lens can still look up.
+  const orbit = Math.atan2(height, Math.max(.01, horizontal));
+  const space = THREE.MathUtils.smoothstep(camDist, .25, 1.1);
+  const pitch = orbit - .04 - space * (.095 + Math.max(0, Math.asin(rise / reach) - camPitch));
+  camera.lookAt(_pr.x + sin * Math.cos(pitch), eye - Math.sin(pitch), _pr.z + cos * Math.cos(pitch));
 }
 
 // ───────────── ネズミ ─────────────
@@ -427,14 +488,18 @@ function updateMouse(m, dt) {
 
 // ───────────── イヌ・人（経路追従） ─────────────
 function setPath(a, nav, x, z) { a.path = nav.path(a.x, a.z, x, z); a.pi = 0; }
-function follow(a, nav, speed, dt) {
+function follow(a, nav, speed, dt, move = steer) {
   if (!a.path || a.pi >= a.path.length) { a.spd = 0; return true; }
   let k = Math.min(a.path.length - 1, a.pi + 6);
   for (; k > a.pi; k--) if (nav.visible(a.x, a.z, a.path[k].x, a.path[k].z)) break;
   a.pi = k;
   const t = a.path[k], dx = t.x - a.x, dz = t.z - a.z, d = Math.hypot(dx, dz);
-  if (d < 0.15) { a.pi++; return a.pi >= a.path.length; }
-  steer(a, dx / d, dz / d, Math.min(speed, d / dt), dt);
+  if (d < 0.15) {
+    a.pi++;
+    if (a.pi >= a.path.length) a.spd = 0;
+    return a.pi >= a.path.length;
+  }
+  move(a, dx / d, dz / d, Math.min(speed, d / dt), dt, k === a.path.length - 1 ? d : Infinity);
   return false;
 }
 function steer(a, ux, uz, speed, dt) {
@@ -443,7 +508,6 @@ function steer(a, ux, uz, speed, dt) {
   const turn = Math.max(0.25, Math.cos(angDiff(ty, a.yaw)));
   a.x += ux * speed * turn * dt; a.z += uz * speed * turn * dt; a.spd = speed * turn;
   resolveCircle(a, a.r, a.yLo, a.yHi);
-  if (a.probes) bodyProbes(a, a.probes, a.yLo, a.yHi, a.r);
 }
 function canSee(a, range, near) {
   const dx = cat.x - a.x, dz = cat.z - a.z, dist = Math.hypot(dx, dz);
@@ -453,35 +517,93 @@ function canSee(a, range, near) {
   return (front || dist < near) && sightClear(a.x, a.eye, a.z, cat.x, cat.y + 0.15, cat.z);
 }
 
+// Dogs turn into a corner before pushing off. Keep the heading and direction
+// of travel together, especially when a new path doubles back behind the dog.
+function turnDog(d, target, dt) {
+  const error = angDiff(target, d.yaw);
+  const limit = d.state === 'patrol' ? 3.4 : 5.8;
+  const rate = THREE.MathUtils.clamp(error * 10, -limit, limit);
+  d.turnRate += (rate - d.turnRate) * (1 - Math.exp(-18 * dt));
+  const step = d.turnRate * dt;
+  d.yaw += step * error > 0 ? Math.sign(step) * Math.min(Math.abs(step), Math.abs(error)) : 0;
+  d.lead = THREE.MathUtils.clamp(angDiff(target, d.yaw), -1, 1);
+}
+
+function steerDog(d, ux, uz, speed, dt, remaining = Infinity) {
+  const target = Math.atan2(ux, uz);
+  turnDog(d, target, dt);
+  const alignment = Math.max(0, Math.cos(angDiff(target, d.yaw)));
+  const patrol = d.state === 'patrol';
+  const brake = patrol ? 4.5 : 12;
+  const wanted = Math.min(speed, Math.sqrt(2 * brake * Math.max(0, remaining - .12))) * alignment;
+  d.spd += THREE.MathUtils.clamp(wanted - d.spd, -brake * dt, (patrol ? 3.4 : 9) * dt);
+  const stride = Math.min(remaining, d.spd * dt * alignment);
+  d.x += Math.sin(d.yaw) * stride;
+  d.z += Math.cos(d.yaw) * stride;
+  resolveCircle(d, d.r, d.yLo, d.yHi);
+  bodyProbes(d, d.probes, d.yLo, d.yHi, d.r);
+}
+
 function updateDog(d, dt) {
+  const x0 = d.x, z0 = d.z, yaw0 = d.yaw;
   const dx = cat.x - d.x, dz = cat.z - d.z, dist = Math.hypot(dx, dz);
   // ローテーブルや椅子の上も安全。床からの小さなジャンプは従来通り。
   const elevated = cat.y >= 0.36 || (cat.onGround && cat.y > 0.1);
   d.ignore = Math.max(0, d.ignore - dt);
   const sees = d.ignore <= 0 && canSee(d, 8, 2.5);
+  d.voice = Math.max(0, d.voice - dt);
+  d.lead = 0;
+  function bark(volume) {
+    sfx.bark(volume);
+    d.voice = .40;
+  }
   let wag = false;
   if (d.state === 'patrol') {
-    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.repath = 0; d.giveup = 0; d.alert.visible = true; sfx.bark(); showMsg('イヌに見つかった！ 高いところへ逃げろ！', 1.6); }
-    else if (follow(d, navDog, 1.4, dt)) { d.wait -= dt; if (d.wait <= 0) { const p = randFree(); setPath(d, navDog, p.x, p.z); d.wait = rand(1, 3.5); } }
+    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.repath = 0; d.giveup = 0; d.alert.visible = true; bark(1); showMsg('イヌに見つかった！ 高いところへ逃げろ！', 1.6); }
+    else if (follow(d, navDog, 1.4, dt, steerDog)) { d.wait -= dt; if (d.wait <= 0) { const p = randFree(); setPath(d, navDog, p.x, p.z); d.wait = rand(1, 3.5); } }
   } else if (d.state === 'chase') {
     // 追跡中にすぐ近くまで来たら、家具の上にいて見えなくても匂いと音で居場所が分かる
     if (sees || (cat.inv <= 0 && dist < 1.8 && los(d.x, d.z, cat.x, cat.z))) { d.lost = 0; d.lx = cat.x; d.lz = cat.z; } else d.lost += dt;
-    if (d.lost > 1.5 || cat.inv > 0) { d.state = 'search'; setPath(d, navDog, d.lx, d.lz); d.timer = 2.5; }
+    if (d.lost > 1.5 || cat.inv > 0) { d.state = 'search'; setPath(d, navDog, d.lx, d.lz); d.timer = 2.5; d.scanYaw = null; }
     else if (elevated && dist < 1.5) {            // 高い所にいて届かない → 吠える
-      d.spd = 0; d.yaw = lerpAngle(d.yaw, Math.atan2(dx, dz), dt * 8); wag = true;
-      d.barkT -= dt; if (d.barkT <= 0) { sfx.bark(0.7); d.barkT = 1; }
+      // 天板の手前で踏ん張って止まり、猫を見上げる。
+      if (dist > 1.31 && d.spd > .05) steerDog(d, dx / dist, dz / dist, 0, dt, dist - 1.3);
+      else { d.spd = 0; turnDog(d, Math.atan2(dx, dz), dt); }
+      wag = true;
+      d.barkT -= dt; if (d.barkT <= 0) { bark(.7); d.barkT = 1; }
       d.giveup += dt; if (d.giveup > 6) { d.state = 'patrol'; d.ignore = 7; d.alert.visible = false; d.path = null; d.wait = 0; }
-    } else if (sees && dist > 0 && dist < 1.4 && !elevated) steer(d, dx / dist, dz / dist, d.cs, dt);
-    else { d.repath -= dt; if (d.repath <= 0) { setPath(d, navDog, d.lx, d.lz); d.repath = 0.3; } follow(d, navDog, d.cs, dt); }
+    } else if (sees && elevated && dist < 2.45 &&
+               navDog.visible(d.x, d.z, cat.x - dx * 1.4 / dist, cat.z - dz * 1.4 / dist)) {
+      steerDog(d, dx / dist, dz / dist, d.cs, dt, dist - 1.18);
+    } else if (sees && dist > 0 && dist < 1.4 && !elevated) steerDog(d, dx / dist, dz / dist, d.cs, dt);
+    else { d.repath -= dt; if (d.repath <= 0) { setPath(d, navDog, d.lx, d.lz); d.repath = 0.3; } follow(d, navDog, d.cs, dt, steerDog); }
   } else {                                             // search
-    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.giveup = 0; sfx.bark(0.7); }
-    else if (follow(d, navDog, 2.8, dt)) { d.yaw += dt * 2.4; d.timer -= dt; if (d.timer <= 0) { d.state = 'patrol'; d.alert.visible = false; d.path = null; d.wait = 0; } }
+    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.giveup = 0; bark(.7); }
+    else if (follow(d, navDog, 2.8, dt, steerDog)) {
+      // Look either side of the last known location instead of spinning in place.
+      d.scanYaw ??= d.yaw;
+      const scan = Math.sin((2.5 - d.timer) * TAU / 2.5);
+      turnDog(d, d.scanYaw + .48 * scan, dt);
+      d.lead = scan * .94;
+      d.timer -= dt;
+      if (d.timer <= 0) { d.state = 'patrol'; d.alert.visible = false; d.path = null; d.wait = 0; }
+    }
   }
-  const last = d.model.group.position;
-  const stepSpeed = Math.min(d.spd, Math.hypot(last.x - d.x, last.z - d.z) / dt);
+  const stepSpeed = Math.min(d.cs, Math.hypot(d.x - x0, d.z - z0) / dt);
+  const turning = angDiff(d.yaw, yaw0) / dt;
+  if (Math.abs(turning) < .001) d.turnRate = 0;
+  if (d.path && d.pi >= d.path.length) d.path = null;
+  d.waiting = d.state === 'patrol' && stepSpeed < .04 && !d.path ? d.waiting + dt : 0;
+  const tracking = d.state === 'chase' && (sees || wag);
   d.model.group.position.set(d.x, 0, d.z); d.model.group.rotation.y = d.yaw;
-  d.model.update(dt, stepSpeed, { run: d.spd > 3, wag, alert: d.state !== 'patrol', rest: d.state === 'patrol' && d.spd < 0.05,
-    look: d.state !== 'patrol' ? Math.max(-1, Math.min(1, angDiff(Math.atan2(dx, dz), d.yaw))) : 0, bark: wag && d.barkT > 0.8 });
+  d.model.update(dt, stepSpeed, {
+    run: stepSpeed > 3, wag, alert: d.state !== 'patrol', turning,
+    rest: d.waiting > .85 && d.wait > .45,
+    sniff: d.state === 'search' || (d.waiting > .12 && d.waiting < .8),
+    look: tracking ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), d.yaw), -1, 1) : d.lead,
+    pitch: tracking ? Math.atan2(d.eye - cat.y - .17, Math.max(.45, dist)) : 0,
+    bark: d.voice > 0 && d.voice % .2 > .09,
+  });
   return d.state === 'chase' && cat.inv <= 0 && !elevated &&
     Math.hypot(cat.x - d.x, cat.z - d.z) < 0.6 && sightClear(d.x, 0.32, d.z, cat.x, cat.y + 0.15, cat.z);
 }
@@ -708,4 +830,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__game = { camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { camYaw = y; if (p != null) camPitch = p; input.camDragT = 0; } };
+window.__game = { camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { centering = null; camYaw = y; if (p != null) camPitch = p; } };

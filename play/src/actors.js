@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=13';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=14';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js?v=13';
+import { rng } from './world.js?v=14';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -568,6 +568,48 @@ function pawShadows(group, root) {
   };
 }
 
+// この犬の四肢は各関節が Root の直下。着地した足先を床の座標に
+// 留めて、旋回や歩走切り替えで生じるずれを脚全体に分配する。
+function dogFootwork(root) {
+  const base = root.getObjectByName('Root');
+  const legs = ['ForeL', 'ForeR', 'RearL', 'RearR'].map(prefix => {
+    const joints = ['Upper', 'Lower', 'Ankle', 'Paw'].map(part => root.getObjectByName(prefix + part));
+    return { joints, pose: joints.map(b => b.position.clone()), fixed: false,
+      anchor: new THREE.Vector3(), offset: new THREE.Vector3() };
+  });
+  const weights = [.08, .32, .76, 1];
+  const inverse = new THREE.Matrix4(), delta = new THREE.Vector3();
+  return {
+    reset() {
+      for (const leg of legs) leg.joints.forEach((b, i) => b.position.copy(leg.pose[i]));
+    },
+    apply(dt, active, phase, pivot) {
+      base.updateWorldMatrix(true, false);
+      inverse.copy(base.matrixWorld).invert();
+      legs.forEach((leg, index) => {
+        const { joints, pose, anchor, offset } = leg;
+        joints.forEach((b, i) => pose[i].copy(b.position));
+        const paw = pose[3];
+        // その場の方向転換でも対角の足を交互に踏み替える。
+        const beat = Math.sin(phase * 2 * Math.PI) * (index === 0 || index === 3 ? 1 : -1);
+        const lift = Math.max(0, beat) * .052 * pivot;
+        if (active && paw.y + lift < .044) {
+          if (!leg.fixed) anchor.copy(paw).add(offset).applyMatrix4(base.matrixWorld);
+          offset.copy(anchor).applyMatrix4(inverse).sub(paw);
+          offset.y = 0;
+          offset.clampLength(0, .052);
+          leg.fixed = true;
+        } else {
+          leg.fixed = false;
+          offset.multiplyScalar(Math.exp(-28 * dt));
+        }
+        delta.copy(offset).y = lift;
+        joints.forEach((b, i) => b.position.addScaledVector(delta, weights[i]));
+      });
+    },
+  };
+}
+
 export function makeDog(i = 0) {
   if (!protos.dog) {
     const q = buildDog(i);
@@ -575,7 +617,11 @@ export function makeDog(i = 0) {
   }
   const m = spawn(protos.dog), root = m.inner.children[0];
   const { walk, run, idle, sit } = m.acts;
-  const B = rig(m, root, { neck: 'Neck', head: 'Head', jaw: 'Jaw', tail: ['TailBase', 'TailMid', 'TailTip'] });
+  const B = rig(m, root, {
+    torso: 'Torso', chest: 'Chest', neck: 'Neck', head: 'Head', jaw: 'Jaw',
+    ears: ['EarL', 'EarR'], tail: ['TailBase', 'TailMid', 'TailTip'],
+  });
+  const feet = dogFootwork(root);
   const bones = Object.values(B).flat();
   const paws = pawShadows(m.group, root);
   const plume = root.getObjectByName('Plume');
@@ -583,7 +629,8 @@ export function makeDog(i = 0) {
   const walkDuration = walk.getClip().duration, runDuration = run.getClip().duration;
   walk.paused = run.paused = true;
   let phase = 0, time = Math.random() * 3, moving = 0, running = 0, sitting = 0;
-  let wag = 0, look = 0, up = 0, bark = 0;
+  let wag = 0, wagPhase = time, look = 0, pitch = 0, bark = 0, sniff = 0;
+  let turn = 0, pivot = 0, lastSpeed = 0, lean = 0;
   idle.time = sit.time = time;
   return {
     group: m.group,
@@ -601,7 +648,10 @@ export function makeDog(i = 0) {
 
       // 歩幅は GLB の接地中に足が戻る距離から換算。歩行と走行の位相をそろえる。
       const stride = THREE.MathUtils.lerp(0.85, 1.56, running);
-      phase = (phase + speed * dt / stride) % 1;
+      turn += (THREE.MathUtils.clamp((o.turning || 0) / 4, -1, 1) - turn) * k;
+      const turningInPlace = Math.abs(turn) * (1 - THREE.MathUtils.smoothstep(speed, .08, .88));
+      pivot += (turningInPlace - pivot) * k;
+      phase = (phase + (speed / stride + 2.3 * pivot) * dt) % 1;
       walk.time = phase * walkDuration;
       run.time = phase * runDuration;
       walk.setEffectiveWeight(moving * (1 - running));
@@ -609,21 +659,43 @@ export function makeDog(i = 0) {
       sit.setEffectiveWeight((1 - moving) * sitting);
       idle.setEffectiveWeight((1 - moving) * (1 - sitting));
       m.reset();
+      feet.reset();
       m.mixer.update(dt);
       // 上書き前の回転を保存し、視線やしっぽの動きが次のフレームに累積するのを防ぐ。
       for (const bone of bones) bone.userData.rest.copy(bone.quaternion);
 
-      wag += ((o.wag || o.alert ? 1 : 0.2) - wag) * k;
-      look += ((o.look || 0) - look) * k;
-      up += ((o.wag ? 1 : 0) - up) * k;
-      bark += ((o.bark ? 1 : 0) - bark) * k;
-      twist(B.neck[0], root, 0, 1, 0, look * 0.37);
-      twist(B.head[0], root, 0, 1, 0, look * 0.21);
-      twist(B.neck[0], root, 1, 0, 0, -0.32 * up);
-      twist(B.jaw[0], root, 1, 0, 0, 0.17 * bark + 0.035 * running * Math.sin(time * 17));
+      feet.apply(dt, sitting < .12 && (moving > .06 || pivot > .05), phase, pivot);
+
+      // 加減速時の重心移動、旋回時の内傾。頭は進路を先読みして先に向ける。
+      const accel = THREE.MathUtils.clamp((speed - lastSpeed) / Math.max(.001, dt * 10), -1, 1);
+      lastSpeed = speed;
+      lean += (accel - lean) * k;
+      twist(B.torso[0], root, 1, 0, 0, -.063 * lean);
+      twist(B.torso[0], root, 0, 0, 1, -.115 * turn * moving);
+      twist(B.chest[0], root, 0, 1, 0, .085 * turn);
+      sniff += ((o.sniff ? 1 : 0) - sniff) * (1 - Math.exp(-7 * dt));
+      look += ((o.look || 0) + .28 * sniff * Math.sin(5 * time) - look) * k;
+      pitch += (THREE.MathUtils.clamp(o.pitch || 0, -.72, .44) - pitch) * k;
+      bark += ((o.bark ? 1 : 0) - bark) * (1 - Math.exp(-24 * dt));
+      const nod = pitch * .83 + sniff * (.68 + .05 * Math.sin(time * 15)) - .11 * bark;
+      twist(B.neck[0], root, 0, 1, 0, look * .48);
+      twist(B.head[0], root, 0, 1, 0, look * .32);
+      twist(B.neck[0], root, 1, 0, 0, nod * .66);
+      twist(B.head[0], root, 1, 0, 0, nod * .34);
+      twist(B.jaw[0], root, 1, 0, 0, .21 * bark + running * (.047 + .031 * Math.sin(time * 17)));
+
+      // 耳は着地のリズムに遅れて揺れ、尾は付け根から先へ波を送る。
+      B.ears.forEach((ear, j) => {
+        const flap = Math.sin(phase * 4 * Math.PI - .8 - j * .34);
+        twist(ear, root, 1, 0, 0, moving * ((.06 + .095 * running) * flap + .13 * running));
+        twist(ear, root, 0, 0, 1, -.14 * turn + (j ? -1 : 1) * (.07 * bark + .064 * running * flap));
+      });
+      wag += ((o.wag ? 1 : o.alert ? .64 : .24) - wag) * k;
+      wagPhase += dt * (4.1 + 7 * wag + .72 * Math.sin(time * 2.3));
       B.tail.forEach((bone, j) => {
-        const angle = Math.sin(time * 9 - j * 0.61) * wag * (0.24 - j * 0.035);
-        twist(bone, root, 0, 1, 0, angle);
+        const swing = Math.sin(wagPhase - j * .68) * wag * (.27 - j * .04);
+        twist(bone, root, 0, 1, 0, swing * (1 - .48 * running) - .15 * turn);
+        twist(bone, root, 1, 0, 0, .04 * Math.sin(wagPhase * .53 - j * .65) + .073 * wag);
       });
       paws.update();
     },

@@ -163,3 +163,36 @@ html:has(#overlay.reading), body:has(#overlay.reading) {touch-action:pan-y}
   .touch #bDash {right:calc(var(--right) + 2.4cqw + 96px);bottom:calc(var(--bottom) + 2cqh);width:80px;height:80px}
   .touch .tb {font-size:13px}
 }
+
+/* Keep the centering control beside the map and away from the jump thumb. */
+#centerView {
+  display:none;position:absolute;top:var(--top);right:calc(var(--right) + var(--radar) + 7px);
+  width:44px;height:44px;pointer-events:auto;cursor:pointer;padding:7px;
+  color:var(--cream);background:#202542eb;border:2px solid #fff6dc;border-radius:50%;
+  box-shadow:0 3px 8px #10193055;
+}
+.playing #centerView {display:block}
+#centerView svg {display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+#centerView:active {color:var(--ink);background:var(--sun)}
+#stats,.touch #stats {max-width:calc(100% - var(--radar) - 115px)}
+@container (width < 510px) {
+  #centerView {right:var(--right);top:calc(var(--top) + var(--radar) * .7 + 10px)}
+  #stats,.touch #stats {max-width:calc(100% - var(--radar) - 56px)}
+}
+.viewSettings {
+  display:grid;grid-template-columns:auto minmax(0,1fr) 42px;align-items:center;
+  gap:0 10px;width:86%;margin:12px auto 0;text-align:left;font:bold 13px system-ui;
+}
+.viewSettings input {width:100%;margin:0;height:34px;accent-color:#207569;touch-action:none}
+.viewSettings output {text-align:right;font-variant-numeric:tabular-nums}
+@container (height < 420px) and (aspect-ratio > 1/1) {
+  #pauseMenu:not([hidden]) {padding-block:5px 11px}
+  #pauseMenu>div {width:min(520px,100%);padding:8px 0}
+  #pauseMenu #pauseTitle {font-size:18px;margin-bottom:6px}
+  #pauseMenu fieldset {display:grid;grid-template-columns:repeat(3,1fr);gap:4px;width:86%;margin:auto}
+  #pauseMenu fieldset button {width:100%}
+  #pauseMenu #screenHint {margin-top:6px;font-size:11px}
+  .viewSettings {margin-top:6px}
+  .viewSettings input {height:28px}
+  #pauseMenu #resume {margin:6px auto 4px}
+}

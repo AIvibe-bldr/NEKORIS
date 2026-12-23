@@ -1,5 +1,5 @@
 // 説明を読むだけなら WebGL の初期化もモデルの展開も不要。
-import { isTouch, audio, expandScreen } from './device.js?v=13';
+import { isTouch, audio, expandScreen } from './device.js?v=14';
 
 const $ = id => document.getElementById(id);
 if (isTouch) document.body.classList.add('touch');
@@ -8,7 +8,8 @@ const HELP = `<p>おうちの中でネズミをぜんぶつかまえよう。<br
 <li>🗺️ 黄色の矢印が自分、白い耳つきの印がネズミ。右上のマップを${isTouch ? 'タップ' : 'クリックするか <kbd>M</kbd> を押す'}と、一時停止して拡大できるよ</li>
 <li>🕹️ 移動：${isTouch ? '画面左をドラッグ' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー'}</li>
 <li>⤴️ ジャンプ：${isTouch ? 'ジャンプボタン' : '<kbd>Space</kbd>'}　💨 ダッシュ：${isTouch ? 'ダッシュボタン長押し' : '<kbd>Shift</kbd>'}</li>
-<li>🎥 視点：${isTouch ? '画面右をドラッグ（ダッシュ中はボタンから指をずらす）' : 'マウスドラッグ / <kbd>Q</kbd><kbd>E</kbd>'}</li>
+<li>🎥 視点：${isTouch ? '画面右かダッシュボタンを上下左右にドラッグ' : 'ドラッグ、左右は <kbd>Q</kbd>・<kbd>E</kbd>、上下は <kbd>I</kbd>・<kbd>K</kbd>、距離はホイール'}。指を離しても向きはそのまま</li>
+<li>🎯 右上の照準ボタン${isTouch ? '' : ' または <kbd>R</kbd>'}で猫の後ろに戻るよ。一時停止中に視点の感度と距離を調整できるよ</li>
 <li>🐕 家具の上に登ればイヌは届かないよ。吠えるのをやめるまで待とう</li>
 <li>🧍 人は腰の高さまで手を伸ばすよ。テーブルやキッチン台より高い棚に逃げよう</li>
 <li>🫳 テーブルの下でも人はしゃがんで手を伸ばすよ。捕まる前に反対側へ！</li>
@@ -41,7 +42,7 @@ button.onclick = async () => {
     button.disabled = true;
     button.textContent = '読み込み中… 0%';
     try {
-      const module = await import('./main.js?v=13');
+      const module = await import('./main.js?v=14');
       await module.prepare(progress => {
         button.textContent = '読み込み中… ' + Math.round(progress * 100) + '%';
       });
@@ -51,7 +52,7 @@ button.onclick = async () => {
       console.error(error);
       $('oBody').innerHTML = '<p class="load-error">読み込めませんでした。Safariで開き直すか、軽量版をお試しください。</p>';
       button.textContent = '軽量版を開く';
-      button.onclick = () => location.replace('?v=13&lite=1');
+      button.onclick = () => location.replace('?v=14&lite=1');
       return;
     } finally {
       button.disabled = false;
