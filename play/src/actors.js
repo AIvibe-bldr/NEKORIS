@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { detailControl, dogCoat, mouseCoat, portraitSurface, whiskers } from './detail.js';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=9';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js';
+import { rng } from './world.js?v=9';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -143,12 +143,12 @@ export function buildCat() {
 }
 
 export function buildDog(i = 0) {
-  const tones = [['#a8743e', '#6f4420', 0x5a3a20], ['#3a3a3c', '#151515', 0x1c1c1c]][i % 2];
+  const tones = [['#edbb79', '#cb853f', 0xc67e38], ['#f0ca94', '#db9851', 0xd19651]][i % 2];
   const fur = furMat(furTex(tones[0], tones[1], 12 + i, 4, 0.14), 0xffffff, 0.02, 330);
   return buildQuad({
     bodyR: 0.15, bodyLen: 0.48, legLen: 0.33, legR: 0.04, headR: 0.12, snout: 0.1, neckUp: 1.25,
-    tailLen: 0.36, tailR: 0.028, fur, belly: furMat(null, 0xead9bf, 0.014, 330, 8), nose: 0x111111, eye: 0x3a2412, pupil: [0.13, 0.13],
-    ear: 'dog', earMat: furMat(null, tones[2], 0.012, 330, 8), stride: 4.6, tailCurl: 0.1, tailBase: 0.8, collar: 0xb5302a,
+    tailLen: 0.43, tailR: 0.048, fur, belly: furMat(null, 0xead9bf, 0.014, 330, 8), nose: 0x111111, eye: 0x3a2412, pupil: [0.13, 0.13],
+    ear: 'dog', earMat: furMat(null, tones[2], 0.012, 330, 8), stride: 4.2, tailCurl: 0.05, tailBase: -0.38, collar: 0xb5302a,
   });
 }
 
@@ -420,26 +420,75 @@ function prep(scene, clips, height, under) {
   return { scene, clips, s, off: new THREE.Vector3(-_c.x * s, -_box.min.y * s, -_c.z * s) };
 }
 
-// 歩行クリップの足裏の高さを先に測り、再生中は補間だけで床との隙間を補正する。
-function sampleSoleHeights(proto) {
-  const mixer = new THREE.AnimationMixer(proto.scene);
-  const walk = proto.clips.walk;
-  mixer.clipAction(walk).play();
-  const meshes = [];
-  proto.scene.traverse((o) => { if (o.isSkinnedMesh && o.material.name === 'Doggo_Base') meshes.push(o); });
-  const heights = Array.from({ length: 24 }, (_, i) => {
-    mixer.setTime(walk.duration * i / 24);
-    proto.scene.updateMatrixWorld(true);
-    let height = Infinity;
-    for (const mesh of meshes) {
-      mesh.computeBoundingBox();
-      height = Math.min(height, mesh.boundingBox.clone().applyMatrix4(mesh.matrixWorld).min.y);
+
+// Both feet rest on the floor in the neutral pose. The separate clip can fade
+// into any frame of the walk without holding a half-completed stride.
+function standingPose(p, arm, walk, lady) {
+  const mixer = new THREE.AnimationMixer(p.scene);
+  const action = mixer.clipAction(walk).play();
+  mixer.setTime(0);
+  let skeleton, hips;
+  const shoes = [];
+  arm.traverse(node => {
+    if (node.isSkinnedMesh) {
+      skeleton = node.skeleton;
+      if (['Material.009','Material.006'].includes(node.material.name)) shoes.push(node);
     }
-    return Number.isFinite(height) ? height * proto.s + proto.off.y : 0;
   });
+  const targets = new Map();
+  const q = new THREE.Quaternion(), parent = new THREE.Quaternion();
+  for (const [index,bone] of skeleton.bones.entries()) {
+    const part = bone.name.replace(/^mixamorig/,'').replace(/_\d+$/, '');
+    const sign = part.startsWith('Left') ? 1 : -1;
+    const key = part.replace(/^(Left|Right)/, '');
+    const angles = {
+      Hips: [0,0,0], Spine: [0,0,0], Spine1: [0,0,0], Spine2: [0,0,0],
+      Neck: [0,0,0], Head: [.012,0,0], Shoulder: [0,0,0],
+      Arm: [lady ? -.023 : .02, -.04*sign, (lady ? -.234 : -.24)*sign],
+      ForeArm: [lady ? .078 : .003, -.16*sign, (lady ? -.35 : -.33)*sign],
+      Hand: [lady ? -.226 : -.244, -.07*sign, -.144*sign],
+      UpLeg: [.0,.04*sign, (lady ? -.056 : -.042)*sign],
+      Leg: [-.014,.05*sign, (lady ? -.057 : -.037)*sign],
+      Foot: [0,.056*sign,0], ToeBase: [0,.056*sign,0]
+    }[key];
+    if (!angles) continue;
+    if (key === 'Hips') hips=bone;
+    q.setFromRotationMatrix(new THREE.Matrix4().extractRotation(skeleton.boneInverses[index])).invert();
+    q.premultiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(...angles)));
+    bone.parent.getWorldQuaternion(parent);
+    bone.quaternion.copy(parent.invert().multiply(q));
+    targets.set(bone.name+'.quaternion',bone.quaternion.toArray());
+  }
+  const idle = new THREE.AnimationClip('stand'+Number(lady),1,walk.tracks.map(t=>{
+    const value=targets.get(t.name) || Array.from(t.values.slice(0,t.getValueSize()));
+    return new t.constructor(t.name,[0,1],value.concat(value));
+  }));
+  action.stop();mixer.clipAction(idle).play();mixer.setTime(0);p.scene.updateMatrixWorld(true);
+  const bounds=new THREE.Box3();
+  arm.traverse(o=>{if(o.isSkinnedMesh){o.computeBoundingBox();bounds.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));}});
+  p.s=(lady?1.63:1.76)/(bounds.max.y-bounds.min.y);
+  hips.getWorldPosition(p.off);p.off.y=bounds.min.y;p.off.multiplyScalar(-p.s);
+  p.clips.stand=idle;
   mixer.stopAllAction();
-  mixer.uncacheRoot(proto.scene);
-  return heights;
+  // Precompute the lowest sole point through one cycle, once per model.
+  const count=32, sole = new THREE.Vector3();
+  action.reset().play().setEffectiveWeight(.86);
+  mixer.clipAction(idle).reset().play().setEffectiveWeight(.14);
+  p.ground = [];
+  for (let frame=0;frame<count;frame++) {
+    mixer.setTime(frame*walk.duration/count);
+    p.scene.updateMatrixWorld(true);
+    let low=Infinity;
+    for (const shoe of shoes) {
+      const size=shoe.geometry.attributes.position.count;
+      for(let k=0;k<size;k++) {
+        shoe.getVertexPosition(k,sole).applyMatrix4(shoe.matrixWorld);
+        low=Math.min(low,sole.y);
+      }
+    }
+    p.ground.push(-low*p.s);
+  }
+  mixer.stopAllAction();mixer.uncacheRoot(p.scene);
 }
 
 const peopleFabrics = {
@@ -475,12 +524,20 @@ function shadePeople(scene) {
 /** 読み込んだモデルを登録する（無ければコード生成の簡易モデルを使う） */
 export function setCharacterModels(m) {
   try {
-    if (m.cat) protos.cat = prep(m.cat.scene, { walk: m.cat.animations[0] }, 0.31);
+    if (m.cat) {
+      const clips = Object.fromEntries(m.cat.animations.map(clip => [clip.name, clip]));
+      if (['idle', 'walk', 'run', 'leap'].every(name => clips[name])) {
+        petSurface(m.cat.scene, true);
+        protos.cat = { scene: m.cat.scene, clips, s: 1, off: new THREE.Vector3() };
+      }
+    }
     if (m.dog) {
-      const c = m.dog.animations[0], sub = (n, a, b) => THREE.AnimationUtils.subclip(c, n, Math.round(a * 60), Math.round(b * 60), 60);
-      protos.dog = prep(m.dog.scene, { walk: sub('walk', 9.77, 11.16), idle: sub('idle', 5.75, 7.9), sit: sub('sit', 0.7, 5.1) }, 0.68);
-      dogCoat(m.dog.scene);
-      protos.dog.soles = sampleSoleHeights(protos.dog);
+      // Tripo の犬はメートル単位・足元原点。旧キャッシュのモデルは簡易表示に戻す。
+      const clips = Object.fromEntries(m.dog.animations.map(clip => [clip.name, clip]));
+      if (['idle', 'sit', 'walk', 'run'].every(name => clips[name]) && m.dog.scene.getObjectByName('Plume')) {
+        petSurface(m.dog.scene, false);
+        protos.dog = { scene: m.dog.scene, clips, s: 1, off: new THREE.Vector3() };
+      }
     }
     if (m.people) {
       const sc = m.people.scene, clip = m.people.animations[0], arms = ['Armature_175', 'Armature__94'];
@@ -488,14 +545,7 @@ export function setCharacterModels(m) {
         const arm = sc.getObjectByName(name), names = new Set(); arm.traverse((o) => names.add(o.name));
         const walk = new THREE.AnimationClip('walk' + i, clip.duration, clip.tracks.filter((t) => names.has(t.name.slice(0, t.name.lastIndexOf('.')))));
         const p = prep(sc, { walk }, i ? 1.63 : 1.76, name); p.hide = arms[1 - i]; p.arm = name;
-        // 立ち止まるときのポーズ：両足が一番そろう瞬間
-        let L = null, R = null; arm.traverse((o) => { if (o.isBone && /LeftFoot/.test(o.name) && !L) L = o; if (o.isBone && /RightFoot/.test(o.name) && !R) R = o; });
-        const mixer = new THREE.AnimationMixer(sc); mixer.clipAction(walk).play(); let best = 1e9; p.standT = 0;
-        for (let k = 0; k < 30 && L && R; k++) {
-          mixer.setTime((clip.duration * k) / 30); sc.updateMatrixWorld(true);
-          const d = L.getWorldPosition(_v).distanceTo(R.getWorldPosition(_c)); if (d < best) { best = d; p.standT = (clip.duration * k) / 30; }
-        }
-        mixer.stopAllAction(); mixer.uncacheRoot(sc);
+        standingPose(p,arm,walk,i===1);
         return p;
       });
       shadePeople(sc);
@@ -503,58 +553,26 @@ export function setCharacterModels(m) {
   } catch (e) { console.warn('character models unavailable', e); }
 }
 
-function spawn(proto, fur) {
+function spawn(proto) {
   const root = cloneSkinned(proto.scene);
-  const furMeshes = [];
   if (proto.hide) root.getObjectByName(proto.hide).visible = false;
-  let main = null;
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = !!proto.arm || !!proto.soles; o.frustumCulled = false; if (o.isSkinnedMesh && (!main || o.geometry.attributes.position.count > main.geometry.attributes.position.count)) main = o; } });
-  if (fur && main) for (let i = 0; i < fur.layers; i++) {            // 毛の層を骨格つきで重ねる
-    const mat = main.material.clone(), layer = (i + 1) / fur.layers;
-    mat.onBeforeCompile = (sd) => {
-      sd.uniforms.furLen = { value: fur.len / proto.s }; sd.uniforms.furL = { value: layer }; sd.uniforms.furDensity = { value: fur.density * proto.s };
-      sd.vertexShader = 'uniform float furLen; uniform float furL; varying vec3 vFurP;\n' + sd.vertexShader.replace('#include <begin_vertex>',
-        '#include <begin_vertex>\n vFurP = position; transformed += normalize(normal) * furLen * furL;');
-      sd.fragmentShader = 'uniform float furDensity; uniform float furL; varying vec3 vFurP;\n' + sd.fragmentShader.replace('#include <map_fragment>',
-        `#include <map_fragment>
-         ${proto.soles ? `
-         if (vFurP.z > 2.31 && (vFurP.y < 4.08 || vFurP.z > 2.81 ||
-           length(vec3(abs(vFurP.x),vFurP.yz)-vec3(.236,4.478,2.388)) < .123)) discard;
-         if (diffuseColor.g < .055) discard;
-         diffuseColor.rgb *= vec3(.92,.79,.64);` : ''}
-         vec3 fp = vFurP * furDensity; vec3 fc = floor(fp); vec3 ff = fract(fp) - 0.5;
-         float rnd = fract(sin(dot(fc, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-         float hgt = 0.6 + 0.4 * rnd;
-         if (furL > hgt || length(ff) > 0.86 * (1.0 - 0.72 * furL / hgt)) discard;
-         diffuseColor.rgb *= mix(0.72, 1.12, furL) * (0.9 + 0.2 * rnd);`);
-    };
-    mat.customProgramCacheKey = () => proto.soles ? 'fur-dog' : 'fur-skin';
-    const sh = new THREE.SkinnedMesh(main.geometry, mat);
-    sh.position.copy(main.position); sh.quaternion.copy(main.quaternion); sh.scale.copy(main.scale);
-    main.parent.add(sh); sh.bind(main.skeleton, main.bindMatrix);
-    sh.frustumCulled = false;
-    if (proto.soles) {
-      sh.userData.nearOnly = sh.userData.shell = true;
-      sh.morphTargetInfluences = main.morphTargetInfluences;
-      furMeshes.push(sh);
-    } else {
-      sh.visible = furOn;
-      shells.push(sh);
-    }
-  }
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = o.name !== 'Vibrissae';
+    o.receiveShadow = !!proto.arm || proto === protos.dog;
+    o.frustumCulled = false;
+  });
   const inner = new THREE.Group(); inner.scale.setScalar(proto.s); inner.position.copy(proto.off); inner.add(root);
   const group = new THREE.Group(); group.add(inner);
   const mixer = new THREE.AnimationMixer(root), acts = {};
   for (const k in proto.clips) { acts[k] = mixer.clipAction(proto.clips[k]); acts[k].play(); acts[k].setEffectiveWeight(k === 'walk' ? 1 : 0); }
   const detail = detailControl(group, proto.arm ? 4.8 : 3.5);
-  return { group, inner, mixer, acts, w: {}, detail,
+  return { group, inner, mixer, acts, detail,
     dispose() {
-      for (const sh of furMeshes) sh.material.dispose();
       root.traverse((o) => { if (o.isSkinnedMesh) o.skeleton.dispose(); });
     },
   };
 }
-const approach = (m, k, target, dt) => { m.w[k] = (m.w[k] ?? 0) + (target - (m.w[k] ?? 0)) * Math.min(1, dt * 8); m.acts[k].setEffectiveWeight(m.w[k]); };
 const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 // 骨を、モデル全体の向き（x:左右 / y:上 / z:前）を基準に追加で回す。素材に無い動きを足すのに使う
@@ -580,69 +598,144 @@ function rig(m, top, map) {
 
 export function makeCat() {
   if (!protos.cat) { const q = buildCat(); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
-  const m = spawn(protos.cat, { len: 0.005, density: 380, layers: 4 }), root = m.inner.children[0], walk = m.acts.walk, dur = walk.getClip().duration;
-  const n = (i) => `Bone${String(i).padStart(3, '0')}_Armature`;
-  const B = rig(m, root, { front: n(1), back: n(2), neck: n(10), foreL: [n(21), n(23)], hindL: [n(22), n(24)], tail: [n(3), n(4), n(6), n(5), n(7)] });
-  let T = Math.random() * 9, ww = 0, aw = 0;
-  return { group: m.group, update(dt, sp, o = {}) {
-    T += dt;
-    const air = !!o.air, k = Math.min(1, dt * 10);
-    ww += ((air ? 0.15 : sp > 0.15 ? 1 : 0) - ww) * k; aw += ((air ? 1 : 0) - aw) * k;
-    walk.setEffectiveWeight(ww); walk.timeScale = air ? 0.3 : Math.min(4.6, 0.7 + sp * 0.72);
-    m.reset(); m.mixer.update(dt);
-    const run = air ? 0 : clamp01((sp - 3.8) / 1.4), ph = (walk.time / dur) * Math.PI * 2, idle = (1 - ww) * (1 - aw);
-    if (run > 0) {                                        // ダッシュ：背中を伸び縮みさせて跳ねるように走る
-      const g = Math.sin(ph * 2);
-      twist(B.front[0], root, 1, 0, 0, -0.17 * run * g); twist(B.back[0], root, 1, 0, 0, 0.17 * run * g);
-    }
-    m.inner.position.y = protos.cat.off.y + (0.5 + 0.5 * Math.sin(ph * 2 + 1)) * 0.035 * run;
-    if (aw > 0.01) {                                      // ジャンプ：前脚を前へ、後ろ脚を後ろへ伸ばし、しっぽを流す
-      for (const bn of B.foreL) twist(bn, root, 1, 0, 0, -0.85 * aw);
-      for (const bn of B.hindL) twist(bn, root, 1, 0, 0, 0.75 * aw);
-      twist(B.tail[0], root, 1, 0, 0, -0.55 * aw);
-    }
-    B.tail.forEach((bn, i) => twist(bn, root, 0, 1, 0, Math.sin(T * (1.5 + run * 6) - i * 0.6) * (0.05 + 0.1 * idle)));   // しっぽをゆらす
-    if (idle > 0.01) { twist(B.tail[0], root, 1, 0, 0, Math.sin(T * 0.7) * 0.08 * idle); twist(B.neck[0], root, 0, 1, 0, Math.sin(T * 0.45) * 0.4 * idle); twist(B.neck[0], root, 1, 0, 0, Math.sin(T * 0.8) * 0.05 * idle); }
-    m.inner.rotation.x += ((air ? Math.max(-0.5, Math.min(0.5, -(o.vy || 0) * 0.07)) : 0) - m.inner.rotation.x) * Math.min(1, dt * 12);
+  const m = spawn(protos.cat), root = m.inner.children[0];
+  const { walk, run, idle, leap } = m.acts;
+  const B = rig(m, root, { neck: 'Neck', head: 'Head', ears: ['EarL', 'EarR'], tail: ['TailBase', 'TailMid', 'TailTip'] });
+  const bones = Object.values(B).flat();
+  const coat = root.getObjectByName('Down');
+  if (coat) { coat.castShadow = false; coat.visible = furOn; shells.push(coat); }
+  walk.paused = run.paused = leap.paused = true;
+  const walkPeriod = walk.getClip().duration, runPeriod = run.getClip().duration;
+  let time = 0, phase = 0, moving = 0, running = 0, air = 0;
+  return { group: m.group, update(dt, speed, o = {}) {
+    time += dt;
+    const k = 1 - Math.exp(-14 * dt);
+    moving += (clamp01(speed / 0.35) - moving) * k;
+    running += (clamp01((speed - 0.95) / 1.35) - running) * k;
+    air += ((o.air ? 1 : 0) - air) * (1 - Math.exp(-18 * dt));
+    // 歩行と走行の位相をそろえ、空中では四肢を伸ばす。
+    const stride = THREE.MathUtils.lerp(0.42, 0.77, running);
+    phase = (phase + (1 - air) * speed * dt / stride) % 1;
+    walk.time = phase * walkPeriod;
+    run.time = phase * runPeriod;
+    const onFoot = 1 - air;
+    idle.setEffectiveWeight((1 - moving) * onFoot);
+    walk.setEffectiveWeight(moving * (1 - running) * onFoot);
+    run.setEffectiveWeight(moving * running * onFoot);
+    leap.setEffectiveWeight(air);
+    m.reset();
+    m.mixer.update(dt);
+    for (const bone of bones) bone.userData.rest.copy(bone.quaternion);
+    const rest = (1 - moving) * onFoot;
+    twist(B.neck[0], root, 0, 1, 0, Math.sin(time * 1.12) * 0.28 * rest);
+    twist(B.head[0], root, 1, 0, 0, Math.sin(time * 1.73) * 0.055 * rest);
+    B.ears.forEach((ear, j) => {
+      const twitch = Math.max(0, Math.sin(2.3 * time + j * 3.8)) ** 24;
+      twist(ear, root, 0, 1, 0, (j ? -1 : 1) * (0.17 * twitch + 0.16 * running));
+    });
+    B.tail.forEach((bone, j) => {
+      twist(bone, root, 0, 0, 1, Math.sin(time * 2.04 - j * 0.87) * (0.13 + j * 0.042));
+      twist(bone, root, 1, 0, 0, (j === 0 ? -0.58 * running * onFoot : 0) + 0.08 * Math.sin(time * 2.9 - j));
+    });
+    const pitch = Math.max(-0.45, Math.min(0.45, -(o.vy || 0) * 0.07)) * air;
+    m.inner.rotation.x += (pitch - m.inner.rotation.x) * k;
   } };
 }
-export function makeDog(i = 0) {
-  if (!protos.dog) { const q = buildDog(i); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
-  const m = spawn(protos.dog, { len: 0.006, density: 540, layers: 4 }), root = m.inner.children[0], dur = m.acts.walk.getClip().duration;
-  const B = rig(m, root, { spine: 'Spine_03', chest: 'Chest_04', neck: 'Neck_05', head: 'Head_06', jaw: 'Jaw_07', ears: ['Ear.L_08', 'Ear.R_09'], tail: ['Tail1_017', 'Tail2_018', 'Tail3_019'] });
-  Object.assign(m.w, { walk: 0, sit: 0, idle: 1 });
-  let T = Math.random() * 9, wag = 0, jaw = 0, look = 0, up = 0, pant = 0;
-  return { group: m.group, setDistance: m.detail.setDistance, dispose: m.dispose, update(dt, sp, o = {}) {
-    T += dt;
-    const walk = Math.min(1, sp / 0.5), sit = o.rest ? 1 : 0, k = Math.min(1, dt * 8);
-    approach(m, 'walk', walk, dt); approach(m, 'sit', (1 - walk) * sit, dt); approach(m, 'idle', (1 - walk) * (1 - sit), dt);
-    m.acts.walk.timeScale = Math.min(4.6, sp * dur / 1.14);
-    m.reset(); m.mixer.update(dt);
-    wag += ((o.wag || o.alert ? 1 : 0.15) - wag) * k; look += ((o.look || 0) - look) * k; up += ((o.wag ? 1 : 0) - up) * k;
-    jaw = o.bark ? 1 : Math.max(0, jaw - dt * 5);
-    B.tail.forEach((bn, j) => twist(bn, root, 0, 1, 0, Math.sin(T * 13 - j * 0.5) * 0.32 * wag));           // しっぽを振る
-    twist(B.neck[0], root, 0, 1, 0, look * 0.55); twist(B.neck[0], root, 1, 0, 0, -0.4 * up);               // ネコの方を向く・見上げる
-    const run = clamp01((sp - 2.4) / 1.8);
-    const phase = m.acts.walk.time / dur;
-    const gait = phase * Math.PI * 2;
-    pant += (run - pant) * k;
-    m.detail.expression(dt, Math.max(jaw, pant * (.8 + .18 * Math.sin(T * 19))));
-    twist(B.jaw[0], root, 1, 0, 0, 0.42 * jaw + (0.085 + 0.028 * Math.sin(T * 19)) * pant);
-    for (const ear of B.ears) twist(ear, root, 1, 0, 0, 0.12 * run * Math.sin(gait * 2 - 0.8) - .15 * wag);
-    twist(B.chest[0], root, 1, 0, 0, 0.014 * Math.sin(T * 4.1) - 0.045 * run * Math.sin(gait * 2));
+// 足先を追う接地影。振り上げた足の影は小さくする。
+function pawShadows(group, root) {
+  const feet = ['ForeLPaw', 'ForeRPaw', 'RearLPaw', 'RearRPaw']
+    .map(name => root.getObjectByName(name)).filter(Boolean);
+  const stamp = makeBlob(0.095, 0.52);
+  stamp.geometry.rotateX(-Math.PI / 2);
+  const mesh = new THREE.InstancedMesh(stamp.geometry, stamp.material, feet.length);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 2;
+  group.add(mesh);
+  const pos = new THREE.Vector3(), transform = new THREE.Matrix4();
+  return {
+    update() {
+      feet.forEach((foot, i) => {
+        group.worldToLocal(foot.getWorldPosition(pos));
+        const size = clamp01(1.27 - pos.y * 8);
+        transform.makeScale(size * 0.8, 1, size);
+        transform.setPosition(pos.x, 0.012, pos.z + 0.008);
+        mesh.setMatrixAt(i, transform);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+    dispose() {
+      mesh.dispose();
+      mesh.geometry.dispose();
+      mesh.material.dispose();
+    },
+  };
+}
 
-    const soles = protos.dog.soles;
-    const sample = phase * soles.length;
-    const index = Math.floor(sample);
-    const gap = THREE.MathUtils.lerp(soles[index % soles.length], soles[(index + 1) % soles.length], sample - index);
-    const clearance = 0.012 * run * Math.pow(Math.max(0, Math.sin(gait * 2 + 1)), 2);
-    const y = protos.dog.off.y + (-THREE.MathUtils.clamp(gap, -0.1, 0.12) + clearance) * m.w.walk;
-    m.inner.position.y = y;
-  } };
+export function makeDog(i = 0) {
+  if (!protos.dog) {
+    const q = buildDog(i);
+    return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) };
+  }
+  const m = spawn(protos.dog), root = m.inner.children[0];
+  const { walk, run, idle, sit } = m.acts;
+  const B = rig(m, root, { neck: 'Neck', head: 'Head', jaw: 'Jaw', tail: ['TailBase', 'TailMid', 'TailTip'] });
+  const bones = Object.values(B).flat();
+  const paws = pawShadows(m.group, root);
+  const plume = root.getObjectByName('Plume');
+  plume.castShadow = false;
+  const walkDuration = walk.getClip().duration, runDuration = run.getClip().duration;
+  walk.paused = run.paused = true;
+  let phase = 0, time = Math.random() * 3, moving = 0, running = 0, sitting = 0;
+  let wag = 0, look = 0, up = 0, bark = 0;
+  idle.time = sit.time = time;
+  return {
+    group: m.group,
+    setDistance: m.detail.setDistance,
+    dispose() {
+      paws.dispose();
+      m.dispose();
+    },
+    update(dt, speed, o = {}) {
+      time += dt;
+      const k = 1 - Math.exp(-12 * dt);
+      moving += (clamp01(speed / 0.45) - moving) * k;
+      running += (clamp01((speed - 1.65) / 1.25) - running) * k;
+      sitting += ((o.rest ? 1 : 0) - sitting) * (1 - Math.exp(-dt * (o.rest ? 5 : 11)));
+
+      // 歩幅は GLB の接地中に足が戻る距離から換算。歩行と走行の位相をそろえる。
+      const stride = THREE.MathUtils.lerp(0.85, 1.56, running);
+      phase = (phase + speed * dt / stride) % 1;
+      walk.time = phase * walkDuration;
+      run.time = phase * runDuration;
+      walk.setEffectiveWeight(moving * (1 - running));
+      run.setEffectiveWeight(moving * running);
+      sit.setEffectiveWeight((1 - moving) * sitting);
+      idle.setEffectiveWeight((1 - moving) * (1 - sitting));
+      m.reset();
+      m.mixer.update(dt);
+      // 上書き前の回転を保存し、視線やしっぽの動きが次のフレームに累積するのを防ぐ。
+      for (const bone of bones) bone.userData.rest.copy(bone.quaternion);
+
+      wag += ((o.wag || o.alert ? 1 : 0.2) - wag) * k;
+      look += ((o.look || 0) - look) * k;
+      up += ((o.wag ? 1 : 0) - up) * k;
+      bark += ((o.bark ? 1 : 0) - bark) * k;
+      twist(B.neck[0], root, 0, 1, 0, look * 0.37);
+      twist(B.head[0], root, 0, 1, 0, look * 0.21);
+      twist(B.neck[0], root, 1, 0, 0, -0.32 * up);
+      twist(B.jaw[0], root, 1, 0, 0, 0.17 * bark + 0.035 * running * Math.sin(time * 17));
+      B.tail.forEach((bone, j) => {
+        const angle = Math.sin(time * 9 - j * 0.61) * wag * (0.24 - j * 0.035);
+        twist(bone, root, 0, 1, 0, angle);
+      });
+      paws.update();
+    },
+  };
 }
+
 export function makePerson(i = 0) {
   if (!protos.people) { const q = buildPerson(i); return { group: q.group, update: (dt, sp, o) => animatePerson(q, dt, sp, o && o.chase) }; }
-  const p = protos.people[i % 2], m = spawn(p, null), root = m.inner.children[0], a = m.acts.walk, dur = a.getClip().duration; a.time = p.standT;
+  const p = protos.people[i % 2], m = spawn(p), root = m.inner.children[0], a = m.acts.walk, dur = a.getClip().duration; a.time = 0;
   const top = root.getObjectByName(p.arm);
   const B = rig(m, top, { spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/, arms: [/^mixamorigLeftArm_\d+$/, /^mixamorigRightArm_\d+$/], fore: [/^mixamorigLeftForeArm_\d+$/, /^mixamorigRightForeArm_\d+$/] });
   const fingers = [];
@@ -652,21 +745,25 @@ export function makePerson(i = 0) {
   const originals = fingers.map((bone) => bone.quaternion.clone());
   const bend = new THREE.Quaternion();
   const axis = new THREE.Vector3(1, 0, 0);
-  let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 0;
+  let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 1;
   return { group: m.group, setDistance: m.detail.setDistance, dispose: m.dispose, update(dt, sp, o = {}) {
     T += dt;
-    if (sp > 0.1) a.timeScale = Math.min(2.4, sp / 1.25);
-    else {
-      const d = ((p.standT - a.time) % dur + dur) % dur;
-      a.timeScale = d < 0.04 || d > dur - 0.04 ? 0 : Math.min(1, d / Math.max(dt, 0.001));
-    }
+    idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
+    a.timeScale = sp < 0.1 ? .35 : Math.min(2.4,sp/1.25);
+    a.setEffectiveWeight(.86*(1-idle));
+    m.acts.stand.setEffectiveWeight(.14+.86*idle);
     fingers.forEach((bone, i) => bone.quaternion.copy(originals[i]));
     m.reset();
     m.mixer.update(dt);
+    // A constant clip can skip rewriting unchanged tracks. Restore only the
+    // per-frame additive posing before evaluating the next animation sample.
+    for (const bones of Object.values(B)) {
+      for (const bone of bones) bone.userData.rest.copy(bone.quaternion);
+    }
     const k = Math.min(1, dt * 6);
     reach += ((o.reach || 0) - reach) * k;
     down += ((o.chase ? 1 : 0) - down) * k;
-    idle += ((sp < 0.1 ? 1 : 0) - idle) * k;
+
     look += ((o.look || 0) - look) * k;
 
     m.detail.expression(dt, down);
@@ -676,6 +773,9 @@ export function makePerson(i = 0) {
       finger.quaternion.multiply(bend);
     });
     const stride = a.time / dur * Math.PI * 2;
+    const phase = a.time / dur * p.ground.length, frame = Math.floor(phase);
+    const floor = THREE.MathUtils.lerp(p.ground[frame%p.ground.length], p.ground[(frame+1)%p.ground.length], phase-frame);
+    m.inner.position.y = THREE.MathUtils.lerp(floor,p.off.y,idle);
     const turn = Math.min(1, sp / 1.25) * Math.sin(stride);
     twist(B.spine2[0], root, 0, 1, 0, 0.042 * turn);
     twist(B.head[0], root, 0, 1, 0, -0.032 * turn);
@@ -686,6 +786,6 @@ export function makePerson(i = 0) {
     twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * down * Math.sin(stride));
     twist(B.fore[1], root, 1, 0, 0, -0.26 * reach);
     twist(B.head[0], root, 1, 0, 0, 0.2 * down);
-    twist(B.head[0], root, 0, 1, 0, 0.65 * look + Math.sin(T * 0.54) * 0.24 * idle * (1 - down));
+    twist(B.head[0], root, 0, 1, 0, 0.65 * look + Math.sin(T * 0.54) * 0.096 * idle * (1 - down));
   } };
 }

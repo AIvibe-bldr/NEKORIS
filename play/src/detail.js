@@ -72,30 +72,6 @@ function surface(mat, key, code, roughness, light = '') {
   };
 }
 
-export function dogCoat(scene) {
-  scene.traverse((o) => {
-    if (!o.isMesh || o.material.name !== 'Doggo_Base') return;
-    const mat = o.material;
-    mat.normalScale.setScalar(0.48);
-    surface(mat, 'retriever', `
-      vec3 p = vec3(abs(vRest.x), vRest.yz);
-      float eye = 1.0 - smoothstep(0.080, 0.109, length((p-vec3(.236,4.478,2.388))*vec3(.91,1.,1.)));
-      float nose = smoothstep(2.84, 2.98, p.z) * smoothstep(4.08,4.18,p.y);
-      float tongue = smoothstep(2.39,2.60,p.z) * (1.0-smoothstep(3.97,4.07,p.y));
-      float shiny = max(eye, max(nose, tongue * .75));
-      float shade = dot(diffuseColor.rgb,vec3(.25,.64,.11));
-      float coat = smoothstep(.045,.24,shade) * (1.0-shiny);
-      float streak = sin(p.x*462. + p.z*71. + sin(p.y*109.)*2.3);
-      diffuseColor.rgb *= mix(vec3(1.),vec3(.92,.79,.64)*(1. + .048*streak),coat);
-      diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.034,.013,.005),eye*.65);
-    `, 'roughnessFactor = mix(roughnessFactor, .14, shiny);', `
-      float windowLight = pow(max(dot(normal, normalize(vec3(-.38,.48,.78))),0.), 68.);
-      outgoingLight += vec3(.95,.96,1.) * windowLight * (eye*.85 + nose*.26);
-      outgoingLight += vec3(.065,.042,.021) * coat * pow(1.0-max(dot(normal,normalize(vViewPosition)),0.),3.);
-    `);
-  });
-}
-
 export function portraitSurface(mat) {
   if (mat.name === 'womanhair' || mat.name === 'man_hair') {
     mat.roughness = .54;
@@ -170,4 +146,26 @@ export function mouseCoat(mesh, deform) {
   const fur = new THREE.LineSegments(geometry, material);
   fur.userData.nearOnly = fur.userData.shell = true;
   return fur;
+}
+
+// 目と鼻だけに濡れた光沢を付ける。座標はスキニング前のモデル固有の位置（m）。
+export function petSurface(scene, cat) {
+  scene.traverse((node) => {
+    if (!node.isSkinnedMesh || node.name !== (cat ? 'Mikan' : 'Honey')) return;
+    const eye = cat ? 'vec3(.0373,.638,.483)' : 'vec3(.0413,.741,.471)';
+    const radius = cat ? 'vec2(.017,.015)' : 'vec2(.012,.009)';
+    surface(node.material, cat ? 'tabby' : 'retriever', `
+      vec3 p = vRest / ${cat ? '0.46' : '1.'};
+      vec3 eyeCenter = ${eye};
+      vec2 xy = vec2(p.x - sign(p.x)*eyeCenter.x, p.y-eyeCenter.y) / ${radius};
+      float front = 1. - smoothstep(.012,.021,abs(p.z-eyeCenter.z));
+      float eyeMask = front * (1. - smoothstep(.76,1.02,length(xy)));
+      float sparkle = eyeMask * (1. - smoothstep(.064,.22,length(xy-vec2(-.21,.29))));
+      float nose = smoothstep(${cat ? '.523,.532' : '.55,.57'}, p.z);
+      ${cat ? '' : `
+      float iris = smoothstep(.39,.65,length(xy)) * (1. - smoothstep(.72,1.,length(xy)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.009,.005,.003) + vec3(.17,.067,.021)*iris, eyeMask*.8);`}
+    `, 'roughnessFactor = mix(roughnessFactor, .26, max(eyeMask,nose*.82));',
+    'outgoingLight += vec3(.88,.91,.95)*sparkle + vec3(.018,.016,.014)*eyeMask*smoothstep(-.04,.33,xy.y);');
+  });
 }

@@ -51,10 +51,21 @@ h1 em{font-style:normal;color:#e84a31}
 #pause svg,.tb svg {display:block;width:26px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:4}
 #pauseMenu:not([hidden]) {
   display:grid; place-items:center; position:absolute; inset:0; background:#101532aa;
-  padding:var(--top) var(--right) var(--bottom) var(--left);
+  padding:var(--top) var(--right) var(--bottom) var(--left);grid-template-rows:minmax(0,1fr);
 }
 #pauseMenu>div {width:min(335px,100%); text-align:center; background:var(--cream); color:var(--ink);
   border:3px solid; border-radius:26px; box-shadow:0 6px var(--ink); padding:clamp(12px,3cqh,28px) 0}
+#pauseMenu>div {box-sizing:border-box;max-height:100%;overflow:auto;touch-action:pan-y}
+#pauseMenu #fullscreen {width:86%;margin-top:12px}
+#screenHint {font-size:13px;line-height:1.45;margin:12px auto 0;width:89%;text-align:left}
+@container (height < 370px) {
+  #pauseMenu:not([hidden]) {padding-block:5px 11px;grid-template-rows:minmax(0,1fr)}
+  #pauseMenu>div {width:min(460px,100%);padding:9px 0}
+  #pauseMenu #pauseTitle {font-size:19px;margin-bottom:4px}
+  #pauseMenu #resume {margin-top:8px}
+  #pauseMenu #fullscreen {margin-top:7px}
+  #pauseMenu #screenHint {margin-top:7px;font-size:12px}
+}
 #pauseMenu h2 {margin:0 0 10px;font-size:24px}
 #pauseMenu fieldset {border:0;margin:0;padding:0}
 #pauseMenu legend {font-weight:bold; font-size:13px; margin-bottom:8px}

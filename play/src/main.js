@@ -1,8 +1,8 @@
 // ねこハウスチェイス — ゲーム本体
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=9';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -41,7 +41,12 @@ const navDog = new NavGrid(0.34, 0.55), navMan = new NavGrid(0.34, 1.7);
 const app = $('app');
 let VW, VH;
 function resize() {
-  VW = window.innerWidth; VH = window.innerHeight;
+  const viewport = window.visualViewport;
+  const width = Math.round(viewport?.width || window.innerWidth);
+  const height = Math.round(viewport?.height || window.innerHeight);
+  if (!width || !height || (VW === width && VH === height)) return;
+  if (VW && (VW < VH) !== (width < height)) clearInput();
+  VW = width; VH = height;
   app.style.width = VW + 'px'; app.style.height = VH + 'px';
   document.body.classList.toggle('compact', VH < 470);
   renderer.setSize(VW, VH, false);
@@ -215,11 +220,9 @@ function resume() {
   game.state = 'play'; last = performance.now(); audio();
 }
 $('pause').onclick = pause;
-$('resume').onclick = resume;
-window.addEventListener('resize', () => {
-  if ((VW < VH) !== (innerWidth < innerHeight)) clearInput();
-  resize();
-});
+$('resume').onclick = () => { expandScreen(); resume(); };
+window.addEventListener('resize', resize);
+window.visualViewport?.addEventListener('resize', resize);
 window.addEventListener('pagehide', pause);
 function readInput(dt) {
   let x = stick.x, y = stick.y;
@@ -247,8 +250,7 @@ function bodyProbes(a, probes, yLo, yHi) {
 }
 const SPAWN = { x: -2.45, z: -3.05 };
 const game = { state: 'title', level: 1, score: 0, lives: 5, time: 0, mice: [], dogs: [], people: [], vac: null, caught: 0 };
-const cat = { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI / 2, onGround: true, coyote: 0, stamina: 1, tired: false, inv: 0, stun: 0, dashing: false, model: makeCat() };
-scene.add(cat.model.group);
+const cat = { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: Math.PI / 2, onGround: true, coyote: 0, stamina: 1, tired: false, inv: 0, stun: 0, dashing: false, model: null };
 const catBlob = makeBlob(0.3); catBlob.scale.set(0.8, 1.25, 1); scene.add(catBlob);
 
 function randFree(minCatDist = 0) {
@@ -268,11 +270,12 @@ function clearActors() {
   game.mice = []; game.dogs = []; game.people = []; game.vac = null;
 }
 function resetCat() {
-  Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true });
+  Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true, dashing: false, coyote: 0 });
+  syncCatPose(0);
   camYaw = cat.yaw; camPitch = 0.47; camDist = 1.5;
 }
 function startLevel(n) {
-  clearInput(); clearActors(); resetCat(); cat.inv = 2; cat.blink = false;
+  clearInput(); clearActors(); resetCat(); cat.inv = 2;
   game.level = n; game.time = 0; game.caught = 0;
   const nm = Math.min(12, 4 + n), nd = n >= 4 ? 2 : 1, np = n >= 5 ? 3 : n >= 2 ? 2 : 1;
   for (let i = 0; i < nm; i++) {
@@ -371,11 +374,16 @@ function updateCat(dt) {
   if (ny <= ground && c.vy <= 0) { ny = ground; c.vy = 0; c.onGround = true; } else c.onGround = false;
   c.y = ny;
 
+  syncCatPose(dt);
+}
+
+// リスポーンしたフレームにも、猫・足元の影・カメラで同じ位置を使う。
+function syncCatPose(dt) {
+  const c = cat;
   const hs = Math.hypot(c.vx, c.vz), g = c.model.group;
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
   const gy = groundAt(c.x, c.z, 0.06, c.y);
   catBlob.position.set(c.x, gy + 0.012, c.z); catBlob.rotation.z = c.yaw; catBlob.material.opacity = 0.45 * Math.max(0.25, 1 - (c.y - gy) * 0.8);
-  g.visible = !c.blink || c.inv <= 0 || Math.floor(c.inv * 12) % 2 === 0;
   c.model.update(dt, hs, { run: hs > 4.2, air: !c.onGround, vy: c.vy });
 }
 
@@ -390,11 +398,13 @@ function updateCamera(dt, title) {
   const t = rayT(tx, tz, tx + dx * (D + 0.25), tz + dz * (D + 0.25), true, cat.y);
   const want = Math.max(0.3, Math.min(D, (D + 0.25) * t - 0.25));
   camDist = want < camDist ? want : camDist + (want - camDist) * Math.min(1, dt * 3);
-  const cy = Math.min(WALL_H - 0.2, ty + dy * camDist + (D - camDist) * 0.18);
+  // 背後に壁があるときは、しっぽに寄りすぎないよう視点を上げる。
+  const lift = Math.max(0, 1.05 - camDist) * 0.85;
+  const cy = Math.min(WALL_H - 0.2, ty + dy * camDist + (D - camDist) * 0.18 + lift);
   _pr.x = tx + dx * camDist; _pr.z = tz + dz * camDist;
   resolveCircle(_pr, 0.22, cy - 0.14, cy + 0.14);            // カメラ自体も壁・家具から離す（横からのめり込み防止）
   camera.position.set(_pr.x, cy, _pr.z);
-  camera.lookAt(tx, ty + 0.08, tz);
+  camera.lookAt(tx, ty + 0.08 - lift * 0.25, tz);
 }
 
 // ───────────── ネズミ ─────────────
@@ -540,7 +550,7 @@ function loseLife(who) {
     return;
   }
   showMsg(`${who}につかまった！ のこり ❤️${game.lives}`, 2);
-  resetCat(); cat.inv = 3; cat.blink = true;
+  resetCat(); cat.inv = 3;
   for (const d of game.dogs) { d.state = 'patrol'; d.ignore = 4; d.alert.visible = false; d.path = null; d.wait = 0.5; }
   for (const p of game.people) { p.state = 'walk'; p.cool = 4; p.alert.visible = false; }
 }
@@ -598,23 +608,56 @@ let ratProto = null;
   loadAssets(scene, (p) => { btn.textContent = `読み込み中… ${Math.round(p * 100)}%`; })
     .then((a) => {
       ratProto = a.rat; setCloth(a.cloth); setCharacterModels(a.chars);
-      scene.remove(cat.model.group); cat.model = makeCat(); scene.add(cat.model.group);     // ネコをリアルなモデルに差し替え
-    }).catch(() => {})
-    .then(() => { btn.disabled = false; btn.textContent = 'スタート'; window.__ready = true; });
+    }).catch(error => console.warn('モデルの読み込みに失敗しました', error))
+    .then(() => {
+      // 読み込み完了後に一度だけ作成する。簡易モデルは読み込み失敗時のみ使用。
+      cat.model = makeCat();
+      scene.add(cat.model.group);
+      btn.disabled = false;
+      btn.textContent = 'スタート';
+      window.__ready = true;
+    });
 }
-// 一部のモバイルブラウザはユーザー操作による全画面表示中のみ横向きに固定できる。
-async function preferLandscape() {
-  if (!isTouch || window.Capacitor?.isNativePlatform()) return;
+const screenRoot = document.documentElement;
+const fullscreenButton = $('fullscreen');
+const installed = () => navigator.standalone ||
+  matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches ||
+  window.Capacitor?.isNativePlatform();
+const inFullscreen = () => document.fullscreenElement || document.webkitFullscreenElement;
+const canExpand = () => (document.fullscreenEnabled && screenRoot.requestFullscreen) ||
+  (document.webkitFullscreenEnabled && screenRoot.webkitRequestFullscreen);
+
+function syncScreen() {
+  const active = inFullscreen();
+  fullscreenButton.hidden = !!active || !!installed() || !canExpand();
+  $('screenHint').hidden = !!active || !!installed() || !!canExpand();
+  requestAnimationFrame(resize);
+}
+
+async function expandScreen() {
+  if (inFullscreen() || installed() || !canExpand()) return;
   try {
-    if (document.fullscreenEnabled && !document.fullscreenElement &&
-        !matchMedia('(display-mode: standalone)').matches) {
-      await document.documentElement.requestFullscreen();
+    if (document.fullscreenEnabled && screenRoot.requestFullscreen) {
+      await screenRoot.requestFullscreen({ navigationUI: 'hide' });
+    } else {
+      await screenRoot.webkitRequestFullscreen();
     }
-    await screen.orientation?.lock?.('landscape');
-  } catch { /* iOS等では端末の向きに追従 */ }
+  } catch {
+    $('screenHint').hidden = false;
+    return;
+  }
+  if (isTouch && inFullscreen()) {
+    try { await screen.orientation?.lock?.('landscape'); } catch { /* 端末の向きに追従 */ }
+  }
 }
+
+fullscreenButton.onclick = expandScreen;
+document.addEventListener('fullscreenchange', syncScreen);
+document.addEventListener('webkitfullscreenchange', syncScreen);
+syncScreen();
+
 $('oBtn').addEventListener('click', () => {
-  preferLandscape();
+  expandScreen();
   last = performance.now();
   $('overlay').classList.remove('home');
   $('oBtn').blur();

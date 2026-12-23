@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="ねこチェイス">
-<link rel="manifest" href="manifest.json">
+<link rel="manifest" href="manifest.json?v=9">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>ねこハウスチェイス</title>
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -63,7 +63,7 @@
   #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
   body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
 </style>
-<link rel="stylesheet" href="src/ui.css">
+<link rel="stylesheet" href="src/ui.css?v=9">
 </head>
 <body>
 <div id="app">
@@ -89,6 +89,8 @@
       <button data-quality="auto">自動</button>
       <button data-quality="high">高画質</button>
     </fieldset>
+    <button id="fullscreen" hidden>全画面にする</button>
+    <p id="screenHint" hidden>全画面で遊ぶには、ブラウザの共有メニューから「ホーム画面に追加」し、アイコンから起動してください。</p>
     <button id="resume">▶　つづける</button>
   </div>
 </section>
@@ -102,9 +104,9 @@
   <button id="guide">あそびかた・クレジット</button>
   <section id="info" hidden><button id="back">← もどる</button><div id="instructions"></div>
   <p id="installTip">ホーム画面に追加するには、iPhoneはSafariの共有、AndroidはChromeのメニューから「ホーム画面に追加」を選んでください。</p>
-  <p id="credit">3Dモデル：ネコ Erina eka syaharani／イヌ Flightyfelon／人 Iko Nia（CC BY 4.0）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
+  <p id="credit">v9 ｜ 3Dモデル：ネコ・イヌ・リビング Tripo H3.5／人 <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）・MediaPipe（Apache 2.0、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
 </div></div>
 </div>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=9"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { loadDetails } from './detail.js';
+import { dressLounge } from './lounge.js?v=9';
+import { loadDetails } from './detail.js?v=9';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -323,25 +324,6 @@ const rugTex = (c1, c2, c3) => tex(256, 256, (g, w) => {
   for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) { g.save(); g.translate(64 + i * 32, 64 + j * 32); g.rotate(Math.PI / 4); g.fillRect(-5, -5, 10, 10); g.restore(); }
 });
 
-const booksTex = (seed) => tex(256, 512, (g, w, h) => {
-  const R = rng(seed); g.fillStyle = '#2b1a10'; g.fillRect(0, 0, w, h);
-  const sh = h / 5;
-  for (let s = 0; s < 5; s++) {
-    g.fillStyle = '#1a0f08'; g.fillRect(8, s * sh + 6, w - 16, sh - 14);
-    let x = 12;
-    while (x < w - 22) {
-      const bw = 8 + R() * 14, bh = (sh - 20) * (0.65 + R() * 0.33);
-      if (R() < 0.12) { x += bw; continue; }
-      g.fillStyle = `hsl(${R() * 360},${25 + R() * 45}%,${25 + R() * 40}%)`;
-      g.fillRect(x, s * sh + sh - 8 - bh, bw - 1, bh);
-      g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(x + 2, s * sh + sh - 8 - bh * 0.8, bw - 5, 2);
-      x += bw;
-    }
-    g.fillStyle = '#4a2e1c'; g.fillRect(0, s * sh + sh - 8, w, 8);
-  }
-  g.strokeStyle = '#4a2e1c'; g.lineWidth = 12; g.strokeRect(0, 0, w, h);
-});
-
 const doorsTex = (base, line, n) => tex(256, 256, (g, w) => {
   g.fillStyle = base; g.fillRect(0, 0, w, w);
   g.strokeStyle = line; g.lineWidth = 3; g.strokeRect(2, 2, w - 4, w - 4);
@@ -391,9 +373,14 @@ export function indoorLighting(scene, fixtures, mobile) {
 export function buildWorld(scene, mobile = false) {
   boxes.length = 0; camBoxes.length = 0; slots.length = 0; texJobs.length = 0;
   let parent = scene;
-  /** 実写スキャンの3Dモデルに差し替える家具。fn は読み込み前・失敗時に表示する簡易版を作る */
+  const loungeShadows = new Set();
+  /** 3Dモデルに差し替える家具。fn は読み込み前・失敗時に表示する簡易版を作る */
   const piece = (id, box, rot, fn) => {
+    const first = boxes.length;
     const g = new THREE.Group(); scene.add(g); parent = g; fn(); parent = scene;
+    if (id.startsWith('lounge-')) {
+      for (let i = first; i < boxes.length; i++) loungeShadows.add(boxes[i]);
+    }
     for (const b of (Array.isArray(box[0]) ? box : [box])) slots.push({ id, box: b, rot, fallback: g });
   };
   /** 実写テクスチャ（読み込めたら差し替える） */
@@ -527,8 +514,31 @@ export function buildWorld(scene, mobile = false) {
   }
   // 窓からの空の明かり（補助光）
   for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xd6e6ff, 5, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
-  const art = (x, y, z, facing, w, h, seed) => panel(x, y, z, w, h, facing, std(0xffffff, { map: artTex(seed), roughness: 0.6 }));
-  art(-2.5, 1.6, 1.105, '+z', 0.9, 0.6, 5); art(3, 1.6, 1.105, '+z', 0.6, 0.8, 9); art(-3.5, 1.6, 0.895, '-z', 1.1, 0.7, 21);
+  // 通信に失敗した場合は手続き生成の絵とラグを残す。
+  function decor(name, material) {
+    texJobs.push({ url: `assets/textures/${name}.jpg`, apply(t) {
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      material.map.dispose();
+      material.map = t;
+      material.needsUpdate = true;
+    } });
+  }
+  function art(x, y, z, facing, w, h, seed, print) {
+    const mat = std(0xffffff, { map: artTex(seed), roughness: 0.85 });
+    if (print) decor(print, mat);
+    const picture = panel(x, y, z, w, h, facing, mat);
+    if (!print) return;
+    picture.translateZ(0.035);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.14, h + 0.14, 0.036), M.woodDark);
+    frame.position.z = -0.022;
+    const backing = new THREE.Mesh(new THREE.PlaneGeometry(w + 0.09, h + 0.09), M.linen);
+    backing.position.z = -0.002;
+    picture.add(frame, backing);
+  }
+  art(-2.5, 1.6, 1.105, '+z', 0.9, 0.6, 5); art(3, 1.6, 1.105, '+z', 0.6, 0.8, 9, 'plum-print');
+  art(-7.83, 1.70, 0.895, '-z', 0.71, 0.94, 11, 'plum-print');
+  art(-2.00, 1.6, 0.895, '-z', 1.04, 0.78, 21, 'sunset-print');
   art(-9.995, 1.7, 5, '+x', 0.8, 0.5, 33); art(-1.895, 1.6, 5, '+x', 0.7, 0.9, 41); art(0.105, 1.7, -5.6, '+x', 0.6, 0.6, 51);
   const lights = [[-5, -3], [5, -3], [-5, 2], [5, 2], [-6, 5], [1.5, 5], [7.5, 5]];
   for (const [x, z] of lights) cyl(x, z, 0.24, WALL_H - 0.06, WALL_H, M.lamp, 0.24, false);
@@ -537,34 +547,99 @@ export function buildWorld(scene, mobile = false) {
   }
 
   // ── リビング ──
-  plane(-7.7, -5.4, -4.3, -2.7, 0.006, std(0xffffff, { map: rugTex('#7a3b35', '#d8c39a', '#e9dcc0'), roughness: 1 }));
-  B(-7.2, -6.98, -4.8, -6.5, 0, 0.5, M.woodDark);                                   // テレビ台
+  const rug = std(0xffffff, { map: rugTex('#7a3b35', '#d8c39a', '#e9dcc0'), roughness: 1, normalMap: weaveN });
+  decor('lounge-rug', rug);
+  dressLounge(scene, { M, V, std, plane, weaveN, tex });
+  plane(-8.21, -5.53, -3.79, -2.35, 0.006, rug);
+  piece('lounge-console', [-7.2, -6.98, -4.8, -6.5, 0, 0.5], -Math.PI / 2, () => {
+    B(-7.2, -6.98, -4.8, -6.5, 0, 0.5, M.woodDark);
+  });
+  piece('lounge-plant', [-7.26, -6.96, -6.72, -6.45, 0.5, 1.16], 0, () => {});
   V(-6.2, -6.82, -5.8, -6.66, 0.5, 0.56, M.black);
   B(-6.75, -6.78, -5.25, -6.71, 0.56, 1.42, M.black);                               // テレビ
   panel(-6, 0.99, -6.705, 1.42, 0.78, '+z', M.glass);
-  piece('sofa_02', [-7.25, -2.45, -4.75, -1.38, 0, 0.95], Math.PI, () => {
-  V(-7.2, -2.4, -4.8, -1.4, 0.12, 0.34, M.sofa, { r: 0.05 });                       // ソファ
-  V(-6.93, -2.38, -6.02, -1.68, 0.33, 0.5, M.sofa, { r: 0.07 }); V(-5.98, -2.38, -5.07, -1.68, 0.33, 0.5, M.sofa, { r: 0.07 });
-  col(-7.2, -2.4, -4.8, -1.4, 0.12, 0.5);
-  B(-7.2, -1.7, -4.8, -1.4, 0.34, 0.92, M.sofa, { r: 0.09 });
-  B(-7.2, -2.4, -6.95, -1.7, 0.34, 0.64, M.sofa, { r: 0.08 }); B(-5.05, -2.4, -4.8, -1.7, 0.34, 0.64, M.sofa, { r: 0.08 });
-  V(-6.7, -1.95, -6.3, -1.72, 0.5, 0.86, M.cushion, { r: 0.09 });
-  legs(-7.15, -2.35, -4.85, -1.45, 0.12, 0.07, M.woodDark);
+  piece('lounge-sofa', [-7.25, -2.45, -4.75, -1.38, 0, 0.98], -Math.PI / 2, () => {
+    V(-7.2, -2.4, -4.8, -1.4, 0.12, 0.34, M.sofa, { r: 0.05 });                       // ソファ
+    V(-6.93, -2.38, -6.02, -1.68, 0.33, 0.5, M.sofa, { r: 0.07 }); V(-5.98, -2.38, -5.07, -1.68, 0.33, 0.5, M.sofa, { r: 0.07 });
+    col(-7.2, -2.4, -4.8, -1.4, 0.12, 0.5);
+    B(-7.2, -1.7, -4.8, -1.4, 0.34, 0.92, M.sofa, { r: 0.09 });
+    B(-7.2, -2.4, -6.95, -1.7, 0.34, 0.64, M.sofa, { r: 0.08 }); B(-5.05, -2.4, -4.8, -1.7, 0.34, 0.64, M.sofa, { r: 0.08 });
+    V(-6.7, -1.95, -6.3, -1.72, 0.5, 0.86, M.cushion, { r: 0.09 });
+    legs(-7.15, -2.35, -4.85, -1.45, 0.12, 0.07, M.woodDark);
   });
-  piece('modern_coffee_table_01', [-6.6, -4.45, -5.4, -3.65, 0, 0.41], Math.PI / 2, () => {
-  B(-6.6, -4.45, -5.4, -3.65, 0.36, 0.41, M.wood, { r: 0.015 });                    // ローテーブル
-  legs(-6.55, -4.4, -5.45, -3.7, 0.36, 0.06, M.woodDark);
+  piece('lounge-table', [-6.6, -4.45, -5.4, -3.65, 0, 0.41], Math.PI / 2, () => {
+    B(-6.6, -4.45, -5.4, -3.65, 0.36, 0.41, M.wood, { r: 0.015 });                    // ローテーブル
+    legs(-6.55, -4.4, -5.45, -3.7, 0.36, 0.06, M.woodDark);
   });
-  cyl(-5.75, -4.0, 0.05, 0.41, 0.52, M.white);                                       // マグカップ
-  B(-9.98, -6.3, -9.6, -4.3, 0, 1.9, M.woodDark);                                   // 本棚
-  panel(-9.595, 0.95, -5.3, 2, 1.9, '+x', std(0xffffff, { map: booksTex(4), roughness: 0.8 }));
-  piece('ArmChair_01', [-9.55, -3.62, -8.55, -2.68, 0, 1.1], Math.PI / 2, () => {
-  V(-9.5, -3.6, -8.6, -2.7, 0.12, 0.44, M.sofa2, { r: 0.08 }); col(-9.5, -3.6, -8.6, -2.7, 0.12, 0.44);   // 一人掛け
-  B(-9.5, -3.6, -9.28, -2.7, 0.3, 0.9, M.sofa2, { r: 0.08 });
-  B(-9.3, -3.6, -8.6, -3.42, 0.3, 0.62, M.sofa2, { r: 0.07 }); B(-9.3, -2.88, -8.6, -2.7, 0.3, 0.62, M.sofa2, { r: 0.07 });
+  // ローテーブルの茶器と本。移動やジャンプの当たり判定には含めない。
+  piece('lounge-tea', [-5.90, -4.18, -5.49, -3.80, 0.41, 0.65], Math.PI / 2, () => {
+    const glaze = std(0x336467, { roughness: 0.26 });
+    cyl(-5.75, -4, 0.085, 0.41, 0.419, M.woodLight);
+    cyl(-5.75, -4, 0.042, 0.419, 0.522, glaze, 0.052);
+    cyl(-5.75, -4, 0.046, 0.522, 0.523, std(0x4d2715, { roughness: 0.12 }));
+    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.007, 8, 18), glaze);
+    handle.position.set(-5.7, 0.47, -4);
+    parent.add(handle);
+  });
+  piece('lounge-books', [-6.51, -4.17, -6.18, -3.88, 0.41, 0.765], Math.PI / 2, () => {
+    const book = (y, cover, angle) => {
+      const binding = V(-6.38, -4.22, -6.16, -3.93, y, y + 0.034, cover, { r: 0.004 });
+      const pages = V(-6.376, -4.221, -6.159, -3.929, y + 0.004, y + 0.03, M.linen);
+      binding.rotation.y = pages.rotation.y = angle;
+    };
+    book(0.41, M.sofa, 0.12);
+    book(0.444, M.sofa2, -0.09);
+  });
+  // 棚板・本・背表紙の箔をまとめ、棚ごとに1回で描画する。
+  function bookcase(x, z, facing, seed) {
+    col(x - 0.19, z - 1, x + 0.19, z + 1, 0, 1.9);
+    const random = rng(seed), pieces = [];
+    const wood = 0x825036, gilt = 0xd5b679;
+    const colors = [0x8d4537, 0xce9b52, 0x3a5956, 0x405670, 0xbab097, 0x663337, 0x524039, 0xdbceb1];
+    const cover = () => colors[Math.floor(random() * colors.length)];
+    function block(depth, height, width, offset, y, u, color) {
+      const matrix = new THREE.Matrix4().makeScale(depth, height, width);
+      matrix.setPosition(offset * facing, y + height / 2, u);
+      pieces.push({ matrix, color });
+    }
+    block(0.02, 1.9, 2, -0.18, 0, 0, 0x40281d);
+    for (const u of [-0.98, 0, 0.98]) block(0.38, 1.9, 0.04, 0, 0, u, wood);
+    for (let row = 0; row <= 5; row++) {
+      block(0.38, 0.04, 2, 0, row * 0.372, 0, wood);
+      if (row === 5) break;
+      const floor = 0.04 + row * 0.372;
+      for (const u of [-0.96, 0.02]) {
+        const stack = random() < 0.45;
+        const end = u + (stack ? 0.60 : 0.94);
+        for (let i = u; i + 0.07 < end;) {
+          const w = 0.033 + random() * 0.036, h = 0.21 + random() * 0.106;
+          const front = 0.10 + random() * 0.06;
+          block(0.24, h, w, front - 0.12, floor, i + w / 2, cover());
+          block(0.003, 0.006, w * 0.8, front, floor + h * 0.79, i + w / 2, gilt);
+          i += w + 0.003;
+        }
+        if (stack) for (let i = 0; i < 4; i++) {
+          block(0.23, 0.044, 0.275, 0, floor + i * 0.045, u + 0.77 + random() * 0.02, cover());
+        }
+      }
+    }
+    const shelf = new THREE.InstancedMesh(new THREE.BoxGeometry(), std(0xffffff), pieces.length);
+    pieces.forEach(({ matrix, color }, i) => {
+      shelf.setMatrixAt(i, matrix);
+      shelf.setColorAt(i, new THREE.Color(color));
+    });
+    shelf.position.set(x, 0, z);
+    shelf.castShadow = shelf.receiveShadow = true;
+    parent.add(shelf);
+  }
+  bookcase(-9.79, -5.3, 1, 4);
+  piece('lounge-chair', [-9.55, -3.62, -8.55, -2.68, 0, 1.0], 0, () => {
+    V(-9.5, -3.6, -8.6, -2.7, 0.12, 0.44, M.sofa2, { r: 0.08 }); col(-9.5, -3.6, -8.6, -2.7, 0.12, 0.44);   // 一人掛け
+    B(-9.5, -3.6, -9.28, -2.7, 0.3, 0.9, M.sofa2, { r: 0.08 });
+    B(-9.3, -3.6, -8.6, -3.42, 0.3, 0.62, M.sofa2, { r: 0.07 }); B(-9.3, -2.88, -8.6, -2.7, 0.3, 0.62, M.sofa2, { r: 0.07 });
   });
   // 観葉植物
-  const plant = (x, z, s = 1) => piece('potted_plant_02', [x - 0.42 * s, z - 0.4 * s, x + 0.42 * s, z + 0.4 * s, 0, 1.0 * s], 0, () => {
+  const plant = (x, z, s = 1, id = 'potted_plant_02') => piece(id, [x - 0.42 * s, z - 0.4 * s, x + 0.42 * s, z + 0.4 * s, 0, 1.0 * s], 0, () => {
     cyl(x, z, 0.17 * s, 0, 0.4 * s, M.pot, 0.23 * s); col(x - 0.2 * s, z - 0.2 * s, x + 0.2 * s, z + 0.2 * s, 0, 0.42 * s);
     cyl(x, z, 0.025, 0.4 * s, 1.0 * s, M.woodDark);
     camBoxes.push({ x0: x - 0.4 * s, x1: x + 0.4 * s, z0: z - 0.4 * s, z1: z + 0.4 * s });
@@ -577,17 +652,20 @@ export function buildWorld(scene, mobile = false) {
       l.rotation.set(R() - 0.5, R() * 3, R() - 0.5); l.castShadow = true; parent.add(l);
     }
   });
-  plant(-0.7, -6.4, 1.2); plant(-9.5, 6.55, 0.9); plant(4.4, 3.6, 1.0);
+  plant(-0.7, -6.4, 1.2, 'lounge-plant'); plant(-9.5, 6.55, 0.9); plant(4.4, 3.6, 1.0);
   // フロアランプ
-  cyl(-4.3, -1.6, 0.16, 0, 0.03, M.steelDark); cyl(-4.3, -1.6, 0.015, 0.03, 1.5, M.steelDark);
-  cyl(-4.3, -1.6, 0.2, 1.42, 1.72, M.lamp, 0.13, false); col(-4.36, -1.66, -4.24, -1.54, 0, 1.5);
+  piece('lounge-lamp', [-4.63, -1.93, -3.97, -1.27, 0, 1.72], 0, () => {
+    cyl(-4.3, -1.6, 0.16, 0, 0.03, M.steelDark); cyl(-4.3, -1.6, 0.015, 0.03, 1.5, M.steelDark);
+    cyl(-4.3, -1.6, 0.2, 1.42, 1.72, M.lamp, 0.13, false); col(-4.36, -1.66, -4.24, -1.54, 0, 1.5);
+  });
   if (!mobile) {
     const fl = new THREE.PointLight(0xffc98a, 3, 6, 1.8);
     fl.position.set(-4.3, 1.3, -1.9);
     parent.add(fl);
   }
   // キャットタワー
-  B(-9.85, -0.4, -8.75, 0.75, 0, 0.06, M.carpet);
+  piece('lounge-bed', [-9.86, 0.12, -9.22, 0.76, 1.525, 1.67], 0, () => {});
+  B(-9.85, -0.4, -8.75, 0.75, 0, 0.06, M.carpet, { r: 0.022 });
   for (const [x, z, h] of [[-9.5, 0.4, 1.5], [-9.05, 0.45, 1.0], [-9.5, -0.1, 0.5]]) { cyl(x, z, 0.06, 0.06, h, M.rope); col(x - 0.06, z - 0.06, x + 0.06, z + 0.06, 0, h); }
   B(-9.85, -0.4, -9.2, 0.2, 0.5, 0.55, M.carpet, { r: 0.02 });
   B(-9.35, 0.15, -8.75, 0.75, 1.0, 1.05, M.carpet, { r: 0.02 });
@@ -661,8 +739,7 @@ export function buildWorld(scene, mobile = false) {
   V(1.05, 6.45, 1.55, 6.6, 0.76, 0.775, M.black);
   B(1.08, 5.55, 1.52, 5.99, 0.42, 0.48, M.black, { r: 0.02 }); cyl(1.3, 5.77, 0.03, 0.06, 0.42, M.steelDark); cyl(1.3, 5.77, 0.26, 0.02, 0.06, M.steelDark, 0.04);   // 椅子
   B(1.08, 5.52, 1.52, 5.57, 0.55, 1.0, M.black, { r: 0.02 });
-  B(4.5, 4.4, 4.88, 6.4, 0, 1.9, M.woodDark);
-  panel(4.495, 0.95, 5.4, 2, 1.9, '-x', std(0xffffff, { map: booksTex(8), roughness: 0.8 }));
+  bookcase(4.69, 5.4, -1, 8);
   B(-1.75, 6.2, -1.15, 6.8, 0, 0.45, M.card); B(-1.68, 6.28, -1.25, 6.7, 0.45, 0.8, M.card); B(-1.05, 6.4, -0.55, 6.9, 0, 0.4, M.card);   // 段ボール
   plane(-0.4, 4.0, 2.6, 5.9, 0.006, std(0xffffff, { map: rugTex('#4d6b52', '#d9cfb6', '#e9dcc0'), roughness: 1 }));
 
@@ -690,6 +767,7 @@ export function buildWorld(scene, mobile = false) {
     const vert = (x, z, a) => { pos.push(x, 0.009, z); colr.push(0, 0, 0, a); return pos.length / 3 - 1; };
     for (const b of boxes) {
       if (b.y0 > 0.75 || b.x0 < -10.1 || b.x1 > 10.1 || b.z0 < -7.1 || b.z1 > 7.1) continue;
+      if (loungeShadows.has(b)) continue; // ソファやテーブルは lounge.js で脚ごとに影を付ける
       const tall = b.y1 - b.y0 > 1.2, m = tall ? 0.3 : 0.2, a = (tall ? 0.42 : 0.5) * (1 - b.y0 / 0.8);
       const i0 = [vert(b.x0, b.z0, a), vert(b.x1, b.z0, a), vert(b.x1, b.z1, a), vert(b.x0, b.z1, a)];
       const o0 = [vert(b.x0 - m, b.z0 - m, 0), vert(b.x1 + m, b.z0 - m, 0), vert(b.x1 + m, b.z1 + m, 0), vert(b.x0 - m, b.z1 + m, 0)];
@@ -707,18 +785,18 @@ export function buildWorld(scene, mobile = false) {
 /** 実写の3Dモデル・テクスチャを読み込んで差し替える。失敗したものは簡易版のまま残る */
 export async function loadAssets(scene, onProgress) {
   const L = new GLTFLoader(), TL = new THREE.TextureLoader(), models = {};
-  const ids = [...new Set(slots.map((s) => s.id)), 'street_rat'], chars = {};
-  let done = 0; const total = ids.length + texJobs.length + 3, tick = () => onProgress(++done / total);
+  const ids = [...new Set(slots.map((s) => s.id))], chars = {};
+  let done = 0; const total = ids.length + texJobs.length + 4, tick = () => onProgress(++done / total);
   await Promise.all([
     ...ids.map((id) => L.loadAsync(`assets/glb/${id}.glb`).then(loadDetails).then((g) => { models[id] = g.scene; }).catch(() => {}).then(tick)),
     ...texJobs.map((j) => TL.loadAsync(j.url).then(j.apply).catch(() => {}).then(tick)),
-    ...['cat', 'dog', 'people'].map((id) => L.loadAsync(`assets/glb/${id}.glb`).then(loadDetails).then((g) => { chars[id] = g; }).catch(() => {}).then(tick)),
+    ...['cat', 'dog', 'people', 'street_rat'].map((id) => L.loadAsync(`assets/characters/${id}.glb`).then(loadDetails).then((g) => { chars[id] = g; }).catch(() => {}).then(tick)),
   ]);
   const size = new THREE.Vector3(), bb = new THREE.Box3();
   for (const s of slots) {
     const src = models[s.id]; if (!src) continue;
     const w = new THREE.Group(), turn = new THREE.Group(); turn.rotation.y = s.rot; turn.add(src.clone(true)); w.add(turn);
-    bb.setFromObject(w); bb.getSize(size);
+    bb.setFromObject(w, s.id.startsWith('lounge-')); bb.getSize(size);
     const [x0, z0, x1, z1, y0, y1] = s.box, sx = (x1 - x0) / size.x, sy = (y1 - y0) / size.y, sz = (z1 - z0) / size.z;
     w.scale.set(sx, sy, sz); w.position.set(x0 - bb.min.x * sx, y0 - bb.min.y * sy, z0 - bb.min.z * sz);
     w.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
@@ -737,5 +815,5 @@ export async function loadAssets(scene, onProgress) {
   } catch {
     // Use the garment's base color when the weave is unavailable.
   }
-  return { rat: models.street_rat || null, cloth, chars };
+  return { rat: chars.street_rat?.scene || null, cloth, chars };
 }
