@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?v=10';
-import { loadDetails } from './detail.js?v=10';
+import { dressLounge } from './lounge.js?v=11';
+import { loadDetails } from './detail.js?v=11';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
@@ -24,9 +24,18 @@ export function rng(seed) {
 
 // ───────────── 当たり判定 ─────────────
 
+// 家具の押し出しや壁の裏側からの接触でも、外壁の外には出さない。
+export function keepInside(p, r) {
+  const x = clamp(p.x, BOUNDS.x0 + r, BOUNDS.x1 - r);
+  const z = clamp(p.z, BOUNDS.z0 + r, BOUNDS.z1 - r);
+  const hit = x !== p.x || z !== p.z;
+  p.x = x; p.z = z;
+  return hit;
+}
+
 /** 円(p.x,p.z,半径r)を高さ範囲[yLo,yHi]に重なるボックスから押し出す */
 export function resolveCircle(p, r, yLo, yHi) {
-  let hit = false;
+  let hit = keepInside(p, r);
   for (let i = 0; i < boxes.length; i++) {
     const b = boxes[i];
     if (b.y0 >= yHi || b.y1 <= yLo) continue;
@@ -44,7 +53,7 @@ export function resolveCircle(p, r, yLo, yHi) {
       else if (m === t) p.z = b.z0 - r; else p.z = b.z1 + r;
     }
   }
-  return hit;
+  return keepInside(p, r) || hit;
 }
 
 /** 足元の高さ（y以下にある一番高い天面） */
@@ -418,7 +427,7 @@ export function buildWorld(scene, mobile = false) {
 
   const weaveN = normalFrom(weaveTex(7), 2.2);
   for (const k of ['sofa', 'sofa2', 'cushion', 'linen', 'duvet', 'carpet']) { M[k].normalMap = weaveN; M[k].normalScale = new THREE.Vector2(0.55, 0.55); }
-  const col = (x0, z0, x1, z1, y0, y1) => boxes.push({ x0, z0, x1, z1, y0, y1, sight: y0 < 0.4 && y1 > 1.4 });
+  const col = (x0, z0, x1, z1, y0, y1, table = false) => boxes.push({ x0, z0, x1, z1, y0, y1, table, sight: y0 < 0.4 && y1 > 1.4 });
   function B(x0, z0, x1, z1, y0, y1, mat, o = {}) {
     const w = x1 - x0, h = y1 - y0, d = z1 - z0;
     const geo = o.r ? new RoundedBoxGeometry(w, h, d, 3, Math.min(o.r, w / 2.01, h / 2.01, d / 2.01)) : new THREE.BoxGeometry(w, h, d);
@@ -426,7 +435,7 @@ export function buildWorld(scene, mobile = false) {
     m.position.set((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
     m.castShadow = o.cast !== false; m.receiveShadow = true;
     parent.add(m);
-    if (o.col !== false) col(x0, z0, x1, z1, y0, y1);
+    if (o.col !== false) col(x0, z0, x1, z1, y0, y1, o.table);
     return m;
   }
   const V = (x0, z0, x1, z1, y0, y1, mat, o = {}) => B(x0, z0, x1, z1, y0, y1, mat, { ...o, col: false });
@@ -568,7 +577,7 @@ export function buildWorld(scene, mobile = false) {
     legs(-7.15, -2.35, -4.85, -1.45, 0.12, 0.07, M.woodDark);
   });
   piece('lounge-table', [-6.6, -4.45, -5.4, -3.65, 0, 0.41], Math.PI / 2, () => {
-    B(-6.6, -4.45, -5.4, -3.65, 0.36, 0.41, M.wood, { r: 0.015 });                    // ローテーブル
+    B(-6.6, -4.45, -5.4, -3.65, 0.36, 0.41, M.wood, { table: true, r: 0.015 });                    // ローテーブル
     legs(-6.55, -4.4, -5.45, -3.7, 0.36, 0.06, M.woodDark);
   });
   // ローテーブルの茶器と本。移動やジャンプの当たり判定には含めない。
@@ -690,7 +699,7 @@ export function buildWorld(scene, mobile = false) {
     const f = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), std(c, { roughness: 0.5 })); f.position.set(6 + dx, 1.0, -3.95 + dz); f.castShadow = true; parent.add(f);
   }
   piece('WoodenTable_01', [2.2, -2.05, 4.4, -1.15, 0, 0.75], 0, () => {                // ダイニングテーブル
-    B(2.2, -2.05, 4.4, -1.15, 0.7, 0.75, M.wood, { r: 0.015 }); legs(2.28, -1.97, 4.32, -1.23, 0.7, 0.08, M.wood);
+    B(2.2, -2.05, 4.4, -1.15, 0.7, 0.75, M.wood, { table: true, r: 0.015 }); legs(2.28, -1.97, 4.32, -1.23, 0.7, 0.08, M.wood);
   });
   const chair = (x, z, back) => piece('dining_chair_02', [x - 0.23, z - 0.27, x + 0.23, z + 0.27, 0, 0.96], back > 0 ? Math.PI : 0, () => {   // back: 背もたれが+z側なら1、-z側なら-1
     B(x - 0.21, z - 0.21, x + 0.21, z + 0.21, 0.4, 0.45, M.woodLight, { r: 0.012 });
@@ -709,7 +718,7 @@ export function buildWorld(scene, mobile = false) {
   // ── 廊下 ──
   B(9.5, 1.3, 9.98, 2.7, 0, 0.9, std(0xffffff, { map: doorsTex('#c9a373', '#8f6c44', 1), roughness: 0.6 }));   // 下駄箱
   piece('ClassicConsole_01', [-0.75, 2.4, 0.75, 2.9, 0, 0.86], Math.PI, () => {                                  // コンソール
-    B(-0.7, 2.43, 0.7, 2.88, 0.8, 0.86, M.woodDark); legs(-0.68, 2.45, 0.68, 2.86, 0.8, 0.04, M.woodDark);
+    B(-0.7, 2.43, 0.7, 2.88, 0.8, 0.86, M.woodDark, { table: true }); legs(-0.68, 2.45, 0.68, 2.86, 0.8, 0.04, M.woodDark);
   });
   cyl(-0.3, 2.66, 0.06, 0.86, 1.1, M.pot, 0.035);
   V(-9.99, 1.45, -9.95, 2.55, 0, 2.05, std(0x6b4630, { roughness: 0.5 }), { cast: false });                     // 玄関ドア
@@ -733,7 +742,7 @@ export function buildWorld(scene, mobile = false) {
   piece('drawer_cabinet', [-2.7, 3.9, -2.12, 5.3, 0, 1.9], -Math.PI / 2, () => { B(-2.7, 3.9, -2.12, 5.3, 0, 1.9, std(0xffffff, { map: doorsTex('#d9c7a6', '#a08a63', 1), roughness: 0.6 })); });    // 引き出し棚
 
   // ── 書斎 ──
-  B(0.4, 6.3, 2.2, 6.97, 0.72, 0.76, M.woodLight, { r: 0.012 }); legs(0.44, 6.33, 2.16, 6.93, 0.72, 0.05, M.steelDark);   // 机
+  B(0.4, 6.3, 2.2, 6.97, 0.72, 0.76, M.woodLight, { table: true, r: 0.012 }); legs(0.44, 6.33, 2.16, 6.93, 0.72, 0.05, M.steelDark);   // 机
   V(1.25, 6.75, 1.35, 6.82, 0.76, 0.9, M.black); V(0.95, 6.78, 1.65, 6.81, 0.86, 1.28, M.black);
   panel(1.3, 1.07, 6.775, 0.66, 0.38, '-z', M.glass);
   V(1.05, 6.45, 1.55, 6.6, 0.76, 0.775, M.black);

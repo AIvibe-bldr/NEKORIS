@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=10';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=11';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js?v=10';
+import { rng } from './world.js?v=11';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -275,7 +275,7 @@ export function buildPerson(i = 0) {
   }
   return { group: g, body, head, legs, knees, arms, elbows, phase: Math.random() * 6, t: 0 };
 }
-export function animatePerson(m, dt, speed, chase) {
+export function animatePerson(m, dt, speed, chase, pose = {}) {
   m.t += dt; m.phase += dt * speed * 3.4;
   const ph = m.phase, a = Math.min(1, speed / 1.0) * (chase ? 0.75 : 0.5), k = Math.min(1, dt * 8);
   for (let i = 0; i < 2; i++) {
@@ -288,6 +288,16 @@ export function animatePerson(m, dt, speed, chase) {
   }
   m.body.rotation.x += ((chase ? 0.32 : 0.02) - m.body.rotation.x) * k;
   m.body.position.y = Math.abs(Math.cos(ph)) * 0.02 * a - (chase ? 0.06 : 0);
+  const squat = pose.crouch || 0;
+  if (pose.target) {
+    m.body.position.y -= 0.38 * squat;
+    for (let i = 0; i < 2; i++) {
+      m.legs[i].rotation.x -= 1.1 * squat;
+      m.knees[i].rotation.x += 2 * squat;
+    }
+    m.arms[0].rotation.x = -1.6 + 0.58 * squat;
+    m.elbows[0].rotation.x = -0.25;
+  }
   m.head.rotation.x = chase ? 0.25 : Math.sin(m.t * 0.5) * 0.05;
   m.head.rotation.y = speed < 0.1 ? Math.sin(m.t * 0.4) * 0.5 : 0;
 }
@@ -733,11 +743,55 @@ export function makeDog(i = 0) {
   };
 }
 
+// 肩・肘・手首を猫の方へ向ける。肘は体の外側・下側へ曲げ、腕は伸縮させない。
+function reachingArm(B) {
+  const shoulder = B.arms[1], elbow = B.fore[1], hand = B.hand[0], finger = B.tip[0];
+  const origin = new THREE.Vector3(), goal = new THREE.Vector3(), direction = new THREE.Vector3();
+  const pole = new THREE.Vector3(), from = new THREE.Vector3(), to = new THREE.Vector3();
+  const delta = new THREE.Quaternion(), parent = new THREE.Quaternion();
+  function point(bone, end, aim, weight) {
+    bone.getWorldPosition(from);
+    end.getWorldPosition(to).sub(from).normalize();
+    bone.parent.getWorldQuaternion(parent);
+    delta.setFromUnitVectors(to, aim).multiply(parent).premultiply(parent.invert());
+    delta.multiply(bone.quaternion);
+    bone.quaternion.slerp(delta, weight);
+  }
+  return (cat, yaw, weight) => {
+    if (!shoulder || !elbow || !hand || !finger || !weight) return;
+    shoulder.getWorldPosition(origin);
+    const upper = elbow.getWorldPosition(from).distanceTo(origin);
+    const lower = hand.getWorldPosition(to).distanceTo(from) + finger.getWorldPosition(from).distanceTo(to);
+    goal.set(cat.x, cat.y + 0.17, cat.z);
+    direction.subVectors(goal, origin);
+    const d = THREE.MathUtils.clamp(direction.length(), Math.abs(upper - lower) + 0.01, upper + lower - 0.002);
+    direction.normalize();
+    pole.set(-0.6 * Math.cos(yaw), -1, 0.6 * Math.sin(yaw));
+    pole.addScaledVector(direction, -pole.dot(direction)).normalize();
+    const along = (upper * upper + d * d - lower * lower) / (2 * d);
+    pole.multiplyScalar(Math.sqrt(Math.max(0, upper * upper - along * along)));
+    pole.addScaledVector(direction, along).normalize();
+    point(shoulder, elbow, pole, weight);
+    elbow.getWorldPosition(origin);
+    direction.subVectors(goal, origin).normalize();
+    point(elbow, hand, direction, weight);
+    point(hand, finger, direction, weight);
+  };
+}
+
 export function makePerson(i = 0) {
-  if (!protos.people) { const q = buildPerson(i); return { group: q.group, update: (dt, sp, o) => animatePerson(q, dt, sp, o && o.chase) }; }
+  if (!protos.people) { const q = buildPerson(i); return { group: q.group, update: (dt, sp, o) => animatePerson(q, dt, sp, o?.chase, o) }; }
   const p = protos.people[i % 2], m = spawn(p), root = m.inner.children[0], a = m.acts.walk, dur = a.getClip().duration; a.time = 0;
   const top = root.getObjectByName(p.arm);
-  const B = rig(m, top, { spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/, arms: [/^mixamorigLeftArm_\d+$/, /^mixamorigRightArm_\d+$/], fore: [/^mixamorigLeftForeArm_\d+$/, /^mixamorigRightForeArm_\d+$/] });
+  const pair = part => ['Left', 'Right'].map(side => new RegExp('^mixamorig' + side + part + '_[0-9]+$'));
+  const B = rig(m, top, {
+    spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/,
+    hips: /^mixamorigHips_\d+$/, thighs: pair('UpLeg'), shins: pair('Leg'), feet: pair('Foot'),
+    arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/,
+  });
+  const aim = reachingArm(B);
+  const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
+  let squat = 0, lean = 0;
   const fingers = [];
   top.traverse((o) => {
     if (o.isBone && /RightHand(Index|Middle|Ring|Pinky)[12]_/.test(o.name)) fingers.push(o);
@@ -776,6 +830,25 @@ export function makePerson(i = 0) {
     const phase = a.time / dur * p.ground.length, frame = Math.floor(phase);
     const floor = THREE.MathUtils.lerp(p.ground[frame%p.ground.length], p.ground[(frame+1)%p.ground.length], phase-frame);
     m.inner.position.y = THREE.MathUtils.lerp(floor,p.off.y,idle);
+    // 膝を曲げた分だけ腰を下げ、足首が元の位置に残るようにする。
+    m.inner.position.x = p.off.x;
+    m.inner.position.z = p.off.z;
+    const target = o.target;
+    const progress = target ? THREE.MathUtils.smoothstep(o.reach, 0, 0.9) : 0;
+    const depth = target ? clamp01((0.9 - target.y) / 0.9) : 0;
+    squat += (((o.crouch || 0) * 0.92 || depth * 0.7 * progress) - squat) * Math.min(1, dt * 14);
+    lean += ((0.68 + 0.45 * depth - 0.33 * (o.crouch || 0)) * progress - lean) * Math.min(1, dt * 14);
+    if ((squat > 0.001 || lean > 0.001) && B.feet.length === 2) {
+      m.group.worldToLocal(B.feet[0].getWorldPosition(ankle));
+      twist(B.hips[0], root, 1, 0, 0, lean);
+      for (let i = 0; i < 2; i++) {
+        twist(B.thighs[i], root, 1, 0, 0, -lean - 1.63 * squat);
+        twist(B.shins[i], root, 1, 0, 0, 2.31 * squat);
+        twist(B.feet[i], root, 1, 0, 0, -0.68 * squat);
+      }
+      m.group.worldToLocal(B.feet[0].getWorldPosition(moved));
+      m.inner.position.add(ankle.sub(moved));
+    }
     const turn = Math.min(1, sp / 1.25) * Math.sin(stride);
     twist(B.spine2[0], root, 0, 1, 0, 0.042 * turn);
     twist(B.head[0], root, 0, 1, 0, -0.032 * turn);
@@ -785,7 +858,10 @@ export function makePerson(i = 0) {
     twist(B.arms[0], root, 1, 0, 0, 0.28 * reach - 0.06 * down * Math.sin(stride));
     twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * down * Math.sin(stride));
     twist(B.fore[1], root, 1, 0, 0, -0.26 * reach);
-    twist(B.head[0], root, 1, 0, 0, 0.2 * down);
+    twist(B.head[0], root, 1, 0, 0, 0.2 * down - 0.75 * lean - 0.25 * squat);
+    twist(B.arms[0], root, 1, 0, 0, -lean + 0.48 * squat);
+    twist(B.fore[0], root, 1, 0, 0, -1.14 * squat);
+    if (target) aim(target, m.group.rotation.y, progress);
     twist(B.head[0], root, 0, 1, 0, 0.65 * look + Math.sin(T * 0.54) * 0.096 * idle * (1 - down));
   } };
 }

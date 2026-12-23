@@ -1,8 +1,8 @@
 // 起動時はメニューだけを保存する。モデルはゲームが取得したものを再利用する。
 const PREFIX = 'nekoris-play-';
-const CACHE = PREFIX + 'mobile-10';
-const MENU = ['index.html', 'src/ui.css?v=10', 'src/title.js?v=10', 'src/device.js?v=10',
-  'assets/mascot.png', 'assets/room.png', 'icons/icon.svg', 'manifest.json?v=10'];
+const CACHE = PREFIX + 'mobile-11';
+const MENU = ['index.html', 'src/ui.css?v=11', 'src/title.js?v=11', 'src/device.js?v=11',
+  'assets/mascot.png', 'assets/room.png', 'icons/icon.svg', 'manifest.json?v=11'];
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {

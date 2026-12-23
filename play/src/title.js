@@ -1,5 +1,5 @@
 // 説明を読むだけなら WebGL の初期化もモデルの展開も不要。
-import { isTouch, audio, expandScreen } from './device.js?v=10';
+import { isTouch, audio, expandScreen } from './device.js?v=11';
 
 const $ = id => document.getElementById(id);
 if (isTouch) document.body.classList.add('touch');
@@ -8,8 +8,9 @@ const HELP = `<p>おうちの中でネズミをぜんぶつかまえよう。<br
 <li>🕹️ 移動：${isTouch ? '画面左をドラッグ' : '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / 矢印キー'}</li>
 <li>⤴️ ジャンプ：${isTouch ? 'ジャンプボタン' : '<kbd>Space</kbd>'}　💨 ダッシュ：${isTouch ? 'ダッシュボタン長押し' : '<kbd>Shift</kbd>'}</li>
 <li>🎥 視点：${isTouch ? '画面右をドラッグ（ダッシュ中はボタンから指をずらす）' : 'マウスドラッグ / <kbd>Q</kbd><kbd>E</kbd>'}</li>
-<li>🐕 イヌはテーブルや棚の上までは届かない。あきらめるまで待とう</li>
-<li>🧍 人は手が届くので、高い所でも油断しないで</li>
+<li>🐕 家具の上に登ればイヌは届かないよ。吠えるのをやめるまで待とう</li>
+<li>🧍 人は腰の高さまで手を伸ばすよ。テーブルやキッチン台より高い棚に逃げよう</li>
+<li>🫳 テーブルの下でも人はしゃがんで手を伸ばすよ。捕まる前に反対側へ！</li>
 <li>🙈 壁や家具のかげに隠れれば、イヌにも人にも見つからない</li>
 <li>🐭 ベッドやソファの下に逃げ込んだネズミは、出てくるまで手が出せない</li></ul>`;
 $('oBody').innerHTML = '<p>おうちのネズミをぜんぶつかまえよう！</p>';
@@ -39,7 +40,7 @@ button.onclick = async () => {
     button.disabled = true;
     button.textContent = '読み込み中… 0%';
     try {
-      const module = await import('./main.js?v=10');
+      const module = await import('./main.js?v=11');
       await module.prepare(progress => {
         button.textContent = '読み込み中… ' + Math.round(progress * 100) + '%';
       });
@@ -49,7 +50,7 @@ button.onclick = async () => {
       console.error(error);
       $('oBody').innerHTML = '<p class="load-error">読み込めませんでした。Safariで開き直すか、軽量版をお試しください。</p>';
       button.textContent = '軽量版を開く';
-      button.onclick = () => location.replace('?v=10&lite=1');
+      button.onclick = () => location.replace('?v=11&lite=1');
       return;
     } finally {
       button.disabled = false;

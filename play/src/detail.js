@@ -3,15 +3,45 @@ import * as THREE from '../vendor/three.module.min.js';
 // The GLBs keep the original topology for distant views. Geometry is shared across clones.
 const farGeometry = new WeakMap();
 
+// 裾が腰に引かれて膝を突き抜けないよう、裾側の重みを左右の太ももへ移す。
+function adjustSkirt(geometry, skeleton) {
+  const { position, skinIndex, skinWeight } = geometry.attributes;
+  const hips = skeleton.bones.findIndex(bone => /^mixamorigHips_/.test(bone.name));
+  const thighs = skeleton.bones.map(bone => /UpLeg_/.test(bone.name));
+  for (let i = 0; i < position.count; i++) {
+    const blend = 0.73 * (1 - THREE.MathUtils.smoothstep(position.getY(i), 1.75, 2.45));
+    if (!blend) continue;
+    let hipIndex = -1, legs = 0;
+    for (let j = 0; j < 4; j++) {
+      const bone = skinIndex.getComponent(i, j);
+      if (bone === hips && skinWeight.getComponent(i, j)) hipIndex = j;
+      if (thighs[bone]) legs += skinWeight.getComponent(i, j);
+    }
+    if (hipIndex < 0 || legs <= 0) continue;
+    const w = skinWeight.getComponent(i, hipIndex);
+    skinWeight.setComponent(i, hipIndex, w * (1 - blend));
+    for (let j = 0; j < 4; j++) {
+      if (thighs[skinIndex.getComponent(i, j)]) {
+        skinWeight.setComponent(i, j, skinWeight.getComponent(i, j) * (1 + w * blend / legs));
+      }
+    }
+  }
+}
+
 export async function loadDetails(gltf) {
   const loads = [];
   gltf.scene.traverse((node) => {
+    const skirt = node.isSkinnedMesh && node.material.name === 'Midnight wool';
+    if (skirt) adjustSkirt(node.geometry, node.skeleton);
     const index = node.userData.farMesh;
     if (!node.isMesh || !Number.isInteger(index)) return;
     loads.push(gltf.parser.getDependency('mesh', index).then(({ geometry }) => {
       if (node.geometry.hasAttribute('color') && !geometry.hasAttribute('color')) {
         const white = new Uint8Array(geometry.attributes.position.count * 3).fill(255);
         geometry.setAttribute('color', new THREE.BufferAttribute(white, 3, true));
+      }
+      if (skirt && geometry.attributes.skinWeight !== node.geometry.attributes.skinWeight) {
+        adjustSkirt(geometry, node.skeleton);
       }
       farGeometry.set(node.geometry, geometry);
     }));

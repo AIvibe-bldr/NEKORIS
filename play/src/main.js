@@ -1,9 +1,9 @@
 // ねこハウスチェイス — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=10';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=11';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=10';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=10';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=11';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -243,12 +243,13 @@ function readInput(dt) {
 // ───────────── ゲーム状態 ─────────────
 const CAT_H = 0.28, CAT_R = 0.16, CAT_PROBES = [[0.25, 0.1], [-0.17, 0.09]], DOG_PROBES = [[0.4, 0.14], [-0.3, 0.1]], _pr = { x: 0, z: 0 };
 /** 体の前後に置いた小さな円でも当たり判定をして、長い体が壁や家具に突き刺さらないようにする */
-function bodyProbes(a, probes, yLo, yHi) {
+function bodyProbes(a, probes, yLo, yHi, radius) {
   const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
   for (const [off, r] of probes) {
     const px = a.x + fx * off, pz = a.z + fz * off; _pr.x = px; _pr.z = pz;
     if (resolveCircle(_pr, r, yLo, yHi)) { a.x += _pr.x - px; a.z += _pr.z - pz; }
   }
+  keepInside(a, radius);
 }
 const SPAWN = { x: -2.45, z: -3.05 };
 const game = { state: 'title', level: 1, score: 0, lives: 5, time: 0, mice: [], dogs: [], people: [], vac: null, caught: 0 };
@@ -298,7 +299,7 @@ function startLevel(n) {
   for (let i = 0; i < np; i++) {
     const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.32); model.group.add(alert);
     const bl = makeBlob(0.42, 0.4); bl.position.y = 0.011; model.group.add(bl);
-    game.people.push({ ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, lost: 0, lx: 0, lz: 0, state: 'walk', path: null, pi: 0, wait: 1 + i, cool: 0, timer: 0, repath: 0, spd: 0, cs: Math.min(3.1, 2.5 + n * 0.08), model, alert });
+    game.people.push({ ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'walk', path: null, pi: 0, wait: 1 + i, cool: 0, timer: 0, repath: 0, spd: 0, cs: Math.min(3.1, 2.5 + n * 0.08), model, alert });
     scene.add(model.group);
   }
   game.vac = { x: 0, z: 2, dir: 0.4, mesh: buildVacuum(), turn: 0 }; { const bl = makeBlob(0.26, 0.45); bl.position.y = 0.011; game.vac.mesh.add(bl); } scene.add(game.vac.mesh);
@@ -367,7 +368,7 @@ function updateCat(dt) {
 
   c.x += c.vx * dt; c.z += c.vz * dt;
   resolveCircle(c, CAT_R, c.y + 0.02, c.y + CAT_H);
-  bodyProbes(c, CAT_PROBES, c.y + 0.02, c.y + CAT_H);      // 頭としっぽの付け根も壁にめり込ませない
+  bodyProbes(c, CAT_PROBES, c.y + 0.02, c.y + CAT_H, CAT_R);      // 頭としっぽの付け根も壁にめり込ませない
   c.vy -= 14 * dt;
   let ny = c.y + c.vy * dt;
   const ceil = ceilingAt(c.x, c.z, 0.1, c.y + CAT_H);
@@ -462,7 +463,7 @@ function steer(a, ux, uz, speed, dt) {
   const turn = Math.max(0.25, Math.cos(angDiff(ty, a.yaw)));
   a.x += ux * speed * turn * dt; a.z += uz * speed * turn * dt; a.spd = speed * turn;
   resolveCircle(a, a.r, a.yLo, a.yHi);
-  if (a.probes) bodyProbes(a, a.probes, a.yLo, a.yHi);
+  if (a.probes) bodyProbes(a, a.probes, a.yLo, a.yHi, a.r);
 }
 function canSee(a, range, near) {
   const dx = cat.x - a.x, dz = cat.z - a.z, dist = Math.hypot(dx, dz);
@@ -474,24 +475,26 @@ function canSee(a, range, near) {
 
 function updateDog(d, dt) {
   const dx = cat.x - d.x, dz = cat.z - d.z, dist = Math.hypot(dx, dz);
+  // ローテーブルや椅子の上も安全。床からの小さなジャンプは従来通り。
+  const elevated = cat.y >= 0.36 || (cat.onGround && cat.y > 0.1);
   d.ignore = Math.max(0, d.ignore - dt);
   const sees = d.ignore <= 0 && canSee(d, 8, 2.5);
   let wag = false;
   if (d.state === 'patrol') {
-    if (sees) { d.state = 'chase'; d.lost = 0; d.repath = 0; d.giveup = 0; d.alert.visible = true; sfx.bark(); showMsg('イヌに見つかった！ 高いところへ逃げろ！', 1.6); }
+    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.repath = 0; d.giveup = 0; d.alert.visible = true; sfx.bark(); showMsg('イヌに見つかった！ 高いところへ逃げろ！', 1.6); }
     else if (follow(d, navDog, 1.4, dt)) { d.wait -= dt; if (d.wait <= 0) { const p = randFree(); setPath(d, navDog, p.x, p.z); d.wait = rand(1, 3.5); } }
   } else if (d.state === 'chase') {
     // 追跡中にすぐ近くまで来たら、家具の上にいて見えなくても匂いと音で居場所が分かる
     if (sees || (cat.inv <= 0 && dist < 1.8 && los(d.x, d.z, cat.x, cat.z))) { d.lost = 0; d.lx = cat.x; d.lz = cat.z; } else d.lost += dt;
     if (d.lost > 1.5 || cat.inv > 0) { d.state = 'search'; setPath(d, navDog, d.lx, d.lz); d.timer = 2.5; }
-    else if (cat.y >= 0.6 && dist < 1.2) {            // 高い所にいて届かない → 吠える
+    else if (elevated && dist < 1.5) {            // 高い所にいて届かない → 吠える
       d.spd = 0; d.yaw = lerpAngle(d.yaw, Math.atan2(dx, dz), dt * 8); wag = true;
       d.barkT -= dt; if (d.barkT <= 0) { sfx.bark(0.7); d.barkT = 1; }
       d.giveup += dt; if (d.giveup > 6) { d.state = 'patrol'; d.ignore = 7; d.alert.visible = false; d.path = null; d.wait = 0; }
-    } else if (sees && dist < 1.4 && cat.y < 0.6) steer(d, dx / dist, dz / dist, d.cs, dt);
+    } else if (sees && dist > 0 && dist < 1.4 && !elevated) steer(d, dx / dist, dz / dist, d.cs, dt);
     else { d.repath -= dt; if (d.repath <= 0) { setPath(d, navDog, d.lx, d.lz); d.repath = 0.3; } follow(d, navDog, d.cs, dt); }
   } else {                                             // search
-    if (sees) { d.state = 'chase'; d.lost = 0; d.giveup = 0; sfx.bark(0.7); }
+    if (sees) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.giveup = 0; sfx.bark(0.7); }
     else if (follow(d, navDog, 2.8, dt)) { d.yaw += dt * 2.4; d.timer -= dt; if (d.timer <= 0) { d.state = 'patrol'; d.alert.visible = false; d.path = null; d.wait = 0; } }
   }
   const last = d.model.group.position;
@@ -499,33 +502,120 @@ function updateDog(d, dt) {
   d.model.group.position.set(d.x, 0, d.z); d.model.group.rotation.y = d.yaw;
   d.model.update(dt, stepSpeed, { run: d.spd > 3, wag, alert: d.state !== 'patrol', rest: d.state === 'patrol' && d.spd < 0.05,
     look: d.state !== 'patrol' ? Math.max(-1, Math.min(1, angDiff(Math.atan2(dx, dz), d.yaw))) : 0, bark: wag && d.barkT > 0.8 });
-  return d.state === 'chase' && cat.inv <= 0 && dist < 0.6 && cat.y < 0.6;
+  return d.state === 'chase' && cat.inv <= 0 && !elevated &&
+    Math.hypot(cat.x - d.x, cat.z - d.z) < 0.6 && sightClear(d.x, 0.32, d.z, cat.x, cat.y + 0.15, cat.z);
 }
 
-function updatePerson(p, dt) {
+// 高さは猫の足元で判定。キッチンの作業台とアイランドが上限。
+const WAIST = 0.9, ARM_RANGE = 0.92;
+function catFurniture() {
+  for (const b of boxes) {
+    if (cat.x < b.x0 - 0.06 || cat.x > b.x1 + 0.06 || cat.z < b.z0 - 0.06 || cat.z > b.z1 + 0.06) continue;
+    if (b.table && cat.y + CAT_H <= b.y0 + 0.01) return b;
+    if (cat.onGround && cat.y > 0 && Math.abs(cat.y - b.y1) < 0.01) return b;
+  }
+  return null;
+}
+
+// 天板の下は低い位置から確認する。脚や壁の向こう側には手を出さない。
+function armClear(x, z, under) {
+  return sightClear(x, under ? 0.24 : 1.2, z, cat.x, cat.y + 0.16, cat.z);
+}
+
+// 猫の真下は人が立てない。天板の四辺から、椅子も避けて届く場所を選ぶ。
+function approachPoint(p, b, under) {
+  let best = null, score = Infinity;
+  const gap = p.r + 0.02;
+  function consider(x, z) {
+    const reach = Math.hypot(cat.x - x, cat.z - z);
+    const cost = Math.hypot(x - p.x, z - p.z) + reach * 0.5;
+    if (reach > ARM_RANGE - 0.01 || cost >= score) return;
+    const point = { x, z };
+    if (resolveCircle(point, p.r, p.yLo, p.yHi) || !armClear(x, z, under)) return;
+    best = point;
+    score = cost;
+  }
+  // ダイニングの椅子の間には、天板の中央から入れる。
+  consider((b.x0 + b.x1) / 2, b.z0 - gap);
+  consider((b.x0 + b.x1) / 2, b.z1 + gap);
+  for (let i = -8; i <= 8; i++) {
+    const x = THREE.MathUtils.clamp(cat.x + i * 0.1, b.x0, b.x1);
+    const z = THREE.MathUtils.clamp(cat.z + i * 0.1, b.z0, b.z1);
+    consider(x, b.z0 - gap); consider(x, b.z1 + gap);
+    consider(b.x0 - gap, z); consider(b.x1 + gap, z);
+  }
+  return best;
+}
+
+function approachCat(p, dt, surface, under) {
+  p.repath -= dt;
+  if (p.repath <= 0 || p.approachSurface !== surface) {
+    p.approachSurface = surface;
+    const goal = surface ? approachPoint(p, surface, under) : null;
+    // 同じ立ち位置へ向かう途中で、到着済みのグリッドに引き戻さない。
+    if (!goal || !p.goal || Math.hypot(goal.x - p.goal.x, goal.z - p.goal.z) > 0.1) {
+      setPath(p, navMan, goal?.x ?? p.lx, goal?.z ?? p.lz);
+    }
+    p.goal = goal;
+    p.repath = 0.35;
+  }
+  if (!follow(p, navMan, p.cs, dt) || !p.goal) return;
+  // 椅子の間など、経路グリッドより狭い隙間は最後だけ実際の半径で進む。
+  const x = p.goal.x - p.x, z = p.goal.z - p.z, d = Math.hypot(x, z);
+  if (d > 0.01) steer(p, x / d, z / d, Math.min(p.cs, d / dt), dt);
+}
+
+function updatePerson(p, dt, surface) {
   const dx = cat.x - p.x, dz = cat.z - p.z, dist = Math.hypot(dx, dz);
+  const under = surface?.table && cat.y < surface.y0;
+  const searching = p.state === 'chase';
+  const sees = canSee(p, searching ? 7 : 4.2, 1.2) ||
+    (under && cat.inv <= 0 && dist < (searching ? 3 : 2) && armClear(p.x, p.z, true));
   p.cool = Math.max(0, p.cool - dt);
+  if (!searching && p.cool <= 0 && sees) {
+    p.state = 'chase'; p.timer = 6; p.repath = 0; p.goal = null; p.alert.visible = true;
+    sfx.hey(); showMsg('「こらっ、待ちなさい！」', 1.4);
+  }
+  let catching = false, reaching = false;
   if (p.state === 'walk') {
-    if (p.cool <= 0 && canSee(p, 4.2, 1.2)) { p.state = 'chase'; p.timer = 6; p.repath = 0; p.lost = 0; p.lx = cat.x; p.lz = cat.z; p.alert.visible = true; sfx.hey(); showMsg('「こらっ、待ちなさい！」', 1.4); }
-    else if (follow(p, navMan, 1.25, dt)) { p.wait -= dt; if (p.wait <= 0) { const t = randFree(); setPath(p, navMan, t.x, t.z); p.wait = rand(1.5, 5); } }
+    if (follow(p, navMan, 1.25, dt)) {
+      p.wait -= dt;
+      if (p.wait <= 0) { const t = randFree(); setPath(p, navMan, t.x, t.z); p.wait = rand(1.5, 5); }
+    }
   } else {
     p.timer -= dt;
-    const sees = canSee(p, 7, 1.2);
-    if (sees) { p.lost = 0; p.lx = cat.x; p.lz = cat.z; } else p.lost += dt;      // 見失ったら最後に見た場所まで行ってあきらめる
-    if (p.timer <= 0 || cat.inv > 0 || p.lost > 2) { p.state = 'walk'; p.cool = 6; p.alert.visible = false; p.path = null; p.wait = 1; }
-    else if (sees && dist < 1.3 && los(p.x, p.z, cat.x, cat.z)) { if (dist > 0.3) steer(p, dx / dist, dz / dist, p.cs, dt); }
-    else { p.repath -= dt; if (p.repath <= 0) { setPath(p, navMan, p.lx, p.lz); p.repath = 0.35; } follow(p, navMan, p.cs, dt); }
+    if (sees) { p.lost = 0; p.lx = cat.x; p.lz = cat.z; } else p.lost += dt;
+    if (p.timer <= 0 || cat.inv > 0 || p.lost > 2) {
+      p.state = 'walk'; p.cool = 6; p.alert.visible = false; p.path = null; p.wait = 1;
+    } else if (sees && surface && cat.y <= WAIST && dist <= ARM_RANGE && armClear(p.x, p.z, under)) {
+      p.spd = 0;
+      p.yaw = lerpAngle(p.yaw, Math.atan2(dx, dz), dt * 10);
+      if (Math.abs(angDiff(Math.atan2(dx, dz), p.yaw)) < 0.4) {
+        if (surface !== p.target || under !== p.under) p.grab = 0;
+        reaching = true; p.target = surface; p.under = under;
+        p.grab = Math.min(1, p.grab + dt / (under ? 0.85 : 0.55));
+        catching = p.grab >= 1;
+      }
+    } else if (sees && !surface && dist < 1.3 && los(p.x, p.z, cat.x, cat.z)) {
+      if (dist > 0.3) steer(p, dx / dist, dz / dist, p.cs, dt);
+      catching = dist < 0.48 && cat.y <= WAIST && armClear(p.x, p.z, false);
+    } else {
+      approachCat(p, dt, sees && cat.y <= WAIST ? surface : null, under);
+    }
   }
+  const chase = p.state === 'chase';
+  if (!reaching) { p.grab = 0; p.target = null; }
   const last = p.model.group.position;
   const stepSpeed = Math.min(p.spd, Math.hypot(last.x - p.x, last.z - p.z) / dt);
   p.model.group.position.set(p.x, 0, p.z); p.model.group.rotation.y = p.yaw;
-  const chase = p.state === 'chase';
   p.model.update(dt, stepSpeed, {
     chase,
-    reach: chase && cat.y < 1.3 ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0,
+    reach: p.grab || (chase && sees && !surface && cat.y <= WAIST ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0),
+    crouch: under && p.grab ? Math.min(1, p.grab * 1.6) : 0,
+    target: p.grab ? cat : null,
     look: chase ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), p.yaw), -0.7, 0.7) : 0,
   });
-  return p.state === 'chase' && cat.inv <= 0 && dist < 0.48 && cat.y < 1.3;
+  return catching;
 }
 
 function updateVacuum(v, dt) {
@@ -554,7 +644,7 @@ function loseLife(who) {
   showMsg(`${who}につかまった！ のこり ❤️${game.lives}`, 2);
   resetCat(); cat.inv = 3;
   for (const d of game.dogs) { d.state = 'patrol'; d.ignore = 4; d.alert.visible = false; d.path = null; d.wait = 0.5; }
-  for (const p of game.people) { p.state = 'walk'; p.cool = 4; p.alert.visible = false; }
+  for (const p of game.people) { p.state = 'walk'; p.grab = 0; p.target = null; p.path = null; p.cool = 4; p.alert.visible = false; }
 }
 function panel(title, html, btn) {
   clearInput(); document.body.classList.remove('playing');
@@ -576,7 +666,10 @@ function step(dt) {
     }
   }
   for (const d of game.dogs) if (updateDog(d, dt) && game.state === 'play') { loseLife('イヌ'); break; }
-  if (game.state === 'play') for (const p of game.people) if (updatePerson(p, dt) && game.state === 'play') { loseLife('人'); break; }
+  if (game.state === 'play') {
+    const surface = catFurniture();
+    for (const p of game.people) if (updatePerson(p, dt, surface)) { loseLife('人'); break; }
+  }
   if (game.state === 'play' && game.vac) updateVacuum(game.vac, dt);
   if (game.state === 'play' && game.mice.length === 0) {
     const tb = Math.max(0, Math.round(300 - game.time * 2)), lb = game.lives * 50;
