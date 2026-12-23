@@ -7,10 +7,10 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="ねこチェイス">
-<link rel="manifest" href="manifest.json">
+<meta name="apple-mobile-web-app-title" content="Catch me if you can">
+<link rel="manifest" href="manifest.json?v=13">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<title>ねこハウスチェイス</title>
+<title>Catch me if you can</title>
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <style>
   html, body { margin: 0; height: 100%; overflow: hidden; background: #14110f; color: #fff;
@@ -19,11 +19,9 @@
   #app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; }
   #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   #hud { position: absolute; inset: 0; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
-  #stats { display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 190px); }
+  #stats { display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - var(--radar) - 10px); }
   #stats span { background: rgba(20, 16, 12, .62); border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; padding: 5px 12px;
     font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
-  #map { position: absolute; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 170px; height: 119px;
-    border-radius: 10px; border: 1px solid rgba(255, 255, 255, .2); background: rgba(20, 16, 12, .6); }
   #stam { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(240px, 44vw); height: 9px;
     border-radius: 9px; background: rgba(20, 16, 12, .6); border: 1px solid rgba(255, 255, 255, .22); overflow: hidden; }
   #stam i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffb13d, #ffe27a); transform-origin: left; }
@@ -63,13 +61,16 @@
   #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
   body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
 </style>
+<link rel="stylesheet" href="play/src/radar.css?v=13">
 </head>
 <body>
 <div id="app">
 <canvas id="c"></canvas>
 <div id="hud">
   <div id="stats"><span id="sLives"></span><span id="sMice"></span><span id="sScore"></span><span id="sLvl"></span></div>
-  <canvas id="map" width="340" height="238"></canvas>
+  <button id="radar" type="button" aria-label="マップを拡大（一時停止）" aria-haspopup="dialog" aria-controls="floorMap" aria-keyshortcuts="M">
+    <canvas id="map" width="600" height="420"></canvas>
+  </button>
   <div id="stam"><i></i></div>
   <div id="msg"></div>
 </div>
@@ -80,12 +81,12 @@
   <button class="tb" id="bJump">ジャンプ</button>
 </div>
 <div id="overlay"><div id="panel">
-  <h1 id="oTitle">ねこハウスチェイス</h1>
+  <h1 id="oTitle">Catch me if you can</h1>
   <div id="oBody"></div>
   <button id="oBtn">スタート</button>
   <p id="credit">3Dモデル：ネコ Erina eka syaharani／イヌ Flightyfelon／人 Iko Nia（CC BY 4.0）、家具・ネズミ・背景 Poly Haven（CC0）</p>
 </div></div>
 </div>
-<script type="module" src="./src/main.js"></script>
+<script type="module" src="./src/main.js?v=13"></script>
 </body>
 </html>

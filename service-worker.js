@@ -5,6 +5,8 @@ const FILES = [
   'index.html',
   'manifest.json',
   'src/main.js',
+  'play/src/radar.js?v=13',
+  'play/src/radar.css?v=13',
   'src/world.js',
   'src/actors.js',
   'vendor/BufferGeometryUtils.js',
@@ -45,7 +47,7 @@ const FILES = [
   'assets/textures/painted_plaster_wall/painted_plaster_wall_nor_gl_1k.jpg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith('neko-chase-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;

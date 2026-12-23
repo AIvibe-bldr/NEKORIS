@@ -1,6 +1,6 @@
 {
-  "name": "ねこハウスチェイス",
-  "short_name": "ねこチェイス",
+  "name": "Catch me if you can",
+  "short_name": "Catch me if you can",
   "description": "家の中でネコになってネズミを追いかけ、イヌや人から逃げる3Dゲーム",
   "start_url": "./",
   "scope": "./",

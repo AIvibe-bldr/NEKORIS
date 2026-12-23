@@ -1,4 +1,5 @@
-// ねこハウスチェイス — ゲーム本体
+// Catch me if you can — ゲーム本体
+import { createRadar } from '../play/src/radar.js?v=13';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
 import { buildWorld, loadAssets, sightClear, boxes, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js';
@@ -239,28 +240,12 @@ function updateHud(dt) {
   $('stam').classList.toggle('tired', cat.tired);
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('on'); }
 }
-const map = $('map'), mg = map.getContext('2d'), MS = map.width / 20;
-const mapBg = document.createElement('canvas'); mapBg.width = map.width; mapBg.height = map.height;
-{
-  const g = mapBg.getContext('2d');
-  g.fillStyle = 'rgba(214,190,150,.5)'; g.fillRect(0, 0, map.width, map.height);
-  for (const pass of [0, 1]) for (const b of boxes) {
-    if (!!b.sight !== !!pass || b.y0 > 1) continue;
-    g.fillStyle = pass ? '#2b221a' : 'rgba(110,84,56,.75)';
-    g.fillRect((b.x0 + 10) * MS, (b.z0 + 7) * MS, (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-  }
-}
-function drawMap() {
-  mg.clearRect(0, 0, map.width, map.height); mg.drawImage(mapBg, 0, 0);
-  const dot = (a, c, r) => { mg.fillStyle = c; mg.beginPath(); mg.arc((a.x + 10) * MS, (a.z + 7) * MS, r, 0, TAU); mg.fill(); };
-  for (const m of game.mice) dot(m, '#fff', 3.2);
-  if (game.vac) dot(game.vac, '#666', 3);
-  for (const p of game.people) dot(p, p.state === 'chase' ? '#ff5a4a' : '#5aa2ff', 5.5);
-  for (const d of game.dogs) dot(d, d.state === 'chase' ? '#ff2a1a' : '#b5651d', 5.5);
-  mg.save(); mg.translate((cat.x + 10) * MS, (cat.z + 7) * MS); mg.rotate(-cat.yaw);
-  mg.fillStyle = '#ffb13d'; mg.strokeStyle = '#2a1a08'; mg.lineWidth = 1.5;
-  mg.beginPath(); mg.moveTo(0, 9); mg.lineTo(6, -6); mg.lineTo(0, -3); mg.lineTo(-6, -6); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
-}
+const radar = createRadar(boxes, game, cat, () => {
+  keys.clear();
+  pUp({ pointerId: stick.id });
+  look.id = null; touchDash = false; input.jumpBuf = 0;
+  $('bDash').classList.remove('on'); $('bJump').classList.remove('on');
+});
 
 // ───────────── ネコ ─────────────
 function updateCat(dt) {
@@ -506,6 +491,7 @@ document.addEventListener('visibilitychange', () => { last = performance.now(); 
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
+  if (radar.open) { last = now; return; }
   const raw = (now - last) / 1000, dt = Math.min(0.033, Math.max(0.001, raw)); last = now;
   if (document.hidden) return;
   if (raw < 0.25) adaptQuality(raw);
@@ -515,7 +501,7 @@ function frame(now) {
     if (game.state === 'title') { cat.model.group.position.set(cat.x, cat.y, cat.z); cat.model.group.rotation.y = cat.yaw; cat.model.update(dt, 0, {}); }
     updateCamera(dt, true);
   }
-  updateHud(dt); drawMap();
+  updateHud(dt); radar.draw();
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

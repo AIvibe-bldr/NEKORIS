@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=12';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=13';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js?v=12';
+import { rng } from './world.js?v=13';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });

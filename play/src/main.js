@@ -1,9 +1,10 @@
-// ねこハウスチェイス — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=12';
+// Catch me if you can — ゲーム本体
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=13';
+import { createRadar } from './radar.js?v=13';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=12';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=12';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, rayT, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=13';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=13';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -323,28 +324,7 @@ function updateHud(dt) {
   }
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('on'); }
 }
-const map = $('map'), mg = map.getContext('2d'), MS = map.width / 20;
-const mapBg = document.createElement('canvas'); mapBg.width = map.width; mapBg.height = map.height;
-{
-  const g = mapBg.getContext('2d');
-  g.fillStyle = '#343958ed'; g.fillRect(0, 0, map.width, map.height);
-  for (const pass of [0, 1]) for (const b of boxes) {
-    if (!!b.sight !== !!pass || b.y0 > 1) continue;
-    g.fillStyle = pass ? '#a8b0ce' : '#555d7e';
-    g.fillRect((b.x0 + 10) * MS, (b.z0 + 7) * MS, (b.x1 - b.x0) * MS, (b.z1 - b.z0) * MS);
-  }
-}
-function drawMap() {
-  mg.clearRect(0, 0, map.width, map.height); mg.drawImage(mapBg, 0, 0);
-  const dot = (a, c, r) => { mg.fillStyle = c; mg.beginPath(); mg.arc((a.x + 10) * MS, (a.z + 7) * MS, r, 0, TAU); mg.fill(); };
-  for (const m of game.mice) dot(m, '#fff', 6);
-  if (game.vac) dot(game.vac, '#98a3b2', 4);
-  for (const p of game.people) dot(p, p.state === 'chase' ? '#ff5a4a' : '#5aa2ff', 8);
-  for (const d of game.dogs) dot(d, d.state === 'chase' ? '#ff2a1a' : '#ed905d', 8);
-  mg.save(); mg.translate((cat.x + 10) * MS, (cat.z + 7) * MS); mg.rotate(-cat.yaw); mg.scale(1.6, 1.6);
-  mg.fillStyle = '#ffb13d'; mg.strokeStyle = '#2a1a08'; mg.lineWidth = 1.5;
-  mg.beginPath(); mg.moveTo(0, 9); mg.lineTo(6, -6); mg.lineTo(0, -3); mg.lineTo(-6, -6); mg.closePath(); mg.fill(); mg.stroke(); mg.restore();
-}
+const radar = createRadar(boxes, game, cat, clearInput);
 
 // ───────────── ネコ ─────────────
 function updateCat(dt) {
@@ -705,6 +685,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 let last = performance.now();
 function frame(now) {
   requestAnimationFrame(frame);
+  if (radar.open) { last = now; return; }
   if (document.hidden || game.state === 'title' || game.state === 'pause') return;
   const raw = (now - last) / 1000;
   if (quality === 'eco' && raw < 0.032) return;
@@ -722,7 +703,7 @@ function frame(now) {
       model.setDistance?.(distance, coarse, furShown);
     }
   }
-  updateHud(dt); drawMap();
+  updateHud(dt); radar.draw();
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

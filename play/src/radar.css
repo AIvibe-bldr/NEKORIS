@@ -1,0 +1,50 @@
+#app {container-type:size}
+#hud {--radar:clamp(156px,min(21cqw,46cqh),232px)}
+#radar {
+  position:absolute;top:var(--top,max(10px,env(safe-area-inset-top)));right:var(--right,max(12px,env(safe-area-inset-right)));
+  width:var(--radar);padding:0;border:2px solid #fff6dc;border-radius:12px;
+  background:#101930;overflow:hidden;box-shadow:0 3px 9px #10193055;
+  pointer-events:auto;cursor:zoom-in;display:none;box-sizing:border-box;
+}
+.playing #radar {display:block}
+#map {display:block;width:100%;height:auto}
+#radar:focus-visible {outline:3px solid #ffce43;outline-offset:2px}
+@container (width < 740px) {
+  #hud {--radar:clamp(115px,min(23cqw,44cqh),160px)}
+}
+@container (width < 390px) {
+  #hud {--radar:clamp(88px,calc(100cqw - 232px),115px)}
+}
+@container (height < 330px) and (aspect-ratio > 1/1) {
+  #hud {--radar:clamp(94px,39cqh,128px)}
+}
+
+#floorMap {
+  background:#202542;color:#fff6dc;border:2px solid #fff6dc;border-radius:22px;
+  padding:clamp(10px,2.4vmin,22px);box-sizing:border-box;max-width:94vw;
+  max-height:92vh;max-height:92dvh;box-shadow:0 10px 45px #0b102966;
+}
+#floorMap[open] {display:flex;align-items:center;gap:clamp(12px,2.8vmin,26px)}
+#floorMap::backdrop {background:#0e152ab8}
+#floorMap>canvas {width:min(60vw,108vh,700px);width:min(60vw,108dvh,700px);height:auto;border-radius:12px;cursor:zoom-out}
+#floorMap h2 {font-size:clamp(16px,3.3vmin,23px);margin:0;white-space:nowrap}
+#floorMap ul {display:grid;gap:5px;list-style:none;padding:0;margin:14px 0}
+#floorMap li {display:flex;align-items:center;gap:7px;font:bold 15px system-ui;white-space:nowrap}
+#floorMap li canvas {width:24px;height:24px}
+#floorMap button {
+  border:0;border-radius:32px;background:#ffce43;color:#202542;font:bold 15px system-ui;
+  min-height:44px;padding:5px 14px;cursor:pointer;width:100%;
+}
+@media (max-height:365px) and (orientation:landscape) {
+  #floorMap ul {gap:1px;margin:6px 0}
+  #floorMap li {font-size:13px}
+  #floorMap li canvas {width:20px;height:20px}
+}
+@media (orientation:portrait), (max-width:480px) {
+  #floorMap[open] {flex-direction:column}
+  #floorMap>canvas {width:min(85vw,58vh);width:min(85vw,58dvh)}
+  #floorMap>div {width:100%}
+  #floorMap h2 {text-align:center}
+  #floorMap ul {grid-template-columns:1fr 1fr;justify-items:start;margin:10px 6%}
+  #floorMap li {font-size:14px}
+}

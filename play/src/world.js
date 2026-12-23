@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?v=12';
-import { loadDetails } from './detail.js?v=12';
+import { dressLounge } from './lounge.js?v=13';
+import { loadDetails } from './detail.js?v=13';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../vendor/GLTFLoader.js';
