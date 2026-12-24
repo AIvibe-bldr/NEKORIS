@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14110f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Catch me if you can">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="../play/icons/icon-180.png">
+<title>Catch me if you can（試作版）</title>
+<link rel="icon" href="../play/icons/icon.svg" type="image/svg+xml">
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #14110f; color: #fff;
+    font-family: "Hiragino Maru Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Noto Sans JP", system-ui, sans-serif;
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; overscroll-behavior: none; }
+  #app { position: fixed; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; overflow: hidden; }
+  #c { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #hud { position: absolute; inset: 0; pointer-events: none; padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+  #stats { display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 190px); }
+  #stats span { background: rgba(20, 16, 12, .62); border: 1px solid rgba(255, 255, 255, .14); border-radius: 999px; padding: 5px 12px;
+    font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+  #stam { position: absolute; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(240px, 44vw); height: 9px;
+    border-radius: 9px; background: rgba(20, 16, 12, .6); border: 1px solid rgba(255, 255, 255, .22); overflow: hidden; }
+  #stam i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ffb13d, #ffe27a); transform-origin: left; }
+  #stam.tired i { background: #d6523f; }
+  #msg { position: absolute; left: 50%; top: 36%; transform: translateX(-50%); font-size: clamp(18px, 3.4vw, 30px); font-weight: 800;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, .8); opacity: 0; transition: opacity .25s; width: max-content; max-width: 88vw; text-align: center; text-wrap: balance; }
+  #msg.on { opacity: 1; }
+  #flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(transparent 35%, rgba(220, 30, 20, .75)); opacity: 0; transition: opacity .5s; }
+  #flash.on { opacity: 1; transition: none; }
+
+  #touch { position: absolute; inset: 0; pointer-events: none; display: none; }
+  body.touch.playing #touch { display: block; }
+  #stick { position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .35);
+    background: rgba(255, 255, 255, .08); left: 96px; bottom: 96px; top: auto; opacity: .55; }
+  #stick.fixed { margin-bottom: -60px; }
+  #stick i { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px; border-radius: 50%; background: rgba(255, 255, 255, .55); }
+  .tb { position: absolute; pointer-events: auto; border-radius: 50%; border: 2px solid rgba(255, 255, 255, .45); background: rgba(20, 16, 12, .45);
+    color: #fff; font: 700 14px/1 inherit; font-family: inherit; touch-action: none; }
+  .tb.on { background: rgba(255, 190, 80, .6); }
+  #bJump { width: 86px; height: 86px; right: max(22px, env(safe-area-inset-right)); bottom: max(46px, calc(env(safe-area-inset-bottom) + 30px)); }
+  #bDash { width: 72px; height: 72px; right: max(118px, calc(env(safe-area-inset-right) + 100px)); bottom: max(30px, calc(env(safe-area-inset-bottom) + 14px)); }
+
+  #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 16px;
+    background: radial-gradient(rgba(20, 14, 8, .35), rgba(10, 7, 4, .82)); transition: opacity .3s; }
+  #overlay.hide { opacity: 0; pointer-events: none; }
+  #panel { max-width: 600px; width: 100%; max-height: 100%; overflow: auto; text-align: center; padding: 26px 24px; border-radius: 22px;
+    background: rgba(28, 22, 16, .78); border: 1px solid rgba(255, 255, 255, .16); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-sizing: border-box; }
+  #panel h1 { margin: 0 0 6px; font-size: clamp(26px, 6vw, 44px); letter-spacing: .04em; color: #ffd27a; text-wrap: balance; }
+  #panel p { margin: 8px 0; line-height: 1.7; font-size: 15px; color: #f1e8da; }
+  #panel ul { text-align: left; margin: 12px auto; padding: 0; list-style: none; font-size: 14px; line-height: 1.75; color: #e8dccb; max-width: 440px; }
+  #panel li { padding-left: 1.9em; text-indent: -1.9em; }
+  #panel kbd { background: rgba(255, 255, 255, .14); border-radius: 5px; padding: 1px 6px; font: 600 12px/1.6 ui-monospace, monospace; }
+  #oBtn { margin-top: 14px; pointer-events: auto; border: 0; border-radius: 999px; padding: 14px 44px; font: 800 19px/1 inherit; font-family: inherit;
+    color: #2a1a08; background: linear-gradient(#ffd98a, #ffb13d); box-shadow: 0 6px 20px rgba(255, 170, 50, .35); cursor: pointer; }
+  #oBtn:active { transform: translateY(2px); }
+  #panel #credit { margin: 12px 0 0; font-size: 10.5px; line-height: 1.5; color: #b9ac99; }
+  #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
+  body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
+</style>
+<link rel="stylesheet" href="src/ui.css?p=1">
+<link rel="stylesheet" href="src/radar.css?p=1">
+<link rel="stylesheet" href="src/play2.css?p=1">
+</head>
+<body>
+<div id="app">
+<canvas id="c"></canvas>
+<div id="hud">
+  <div id="stats"><span id="sLives"></span><span id="sMice"></span><span id="sScore"></span><span id="sLvl"></span></div>
+  <div id="carry" aria-live="polite"></div>
+  <div id="combo"></div>
+  <div id="eye"><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M2 10Q16-5 30 10 16 25 2 10Z"/><circle cx="16" cy="10" r="4.6"/></svg><i><b></b></i></div>
+  <div id="act" hidden></div>
+  <button id="radar" type="button" aria-label="マップを拡大（一時停止）" aria-haspopup="dialog" aria-controls="floorMap" aria-keyshortcuts="M">
+    <canvas id="map" width="600" height="420"></canvas>
+  </button>
+  <button id="centerView" type="button" aria-label="視点を猫の後ろに戻す" title="視点を猫の後ろに戻す（R）" aria-keyshortcuts="R">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="2.8"/></svg>
+  </button>
+  <div id="stam"><i></i></div>
+  <div id="msg"></div>
+</div>
+<div id="flash"></div><div id="slow"></div>
+<div id="touch">
+  <div id="stick"><i></i></div>
+  <button class="tb" id="bDash"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="m6 4 8 8-8 8m11-16 8 8-8 8"/></svg>ダッシュ</button>
+  <button class="tb" id="bAct" hidden><b id="actIcon"></b><span id="actText"></span></button>
+  <button class="tb" id="bJump"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="M16 20V4m-9 9 9-9 9 9"/></svg>ジャンプ</button>
+</div>
+<button id="pause" aria-label="一時停止"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+<section id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
+  <div>
+    <h2 id="pauseTitle">ひとやすみ</h2>
+    <fieldset><legend>画質</legend>
+      <button data-quality="eco">省電力</button>
+      <button data-quality="auto">自動</button>
+      <button data-quality="high">高画質</button>
+    </fieldset>
+    <div class="viewSettings">
+      <label for="sensitivity">視点の感度</label>
+      <input id="sensitivity" type="range" min="50" max="175" step="5" value="100">
+      <output id="sensitivityValue" for="sensitivity">100%</output>
+      <label for="distance">カメラ距離</label>
+      <input id="distance" type="range" min="65" max="155" step="5" value="100">
+      <output id="distanceValue" for="distance">100%</output>
+    </div>
+    <button id="fullscreen" hidden>全画面にする</button>
+    <p id="screenHint" hidden>全画面で遊ぶには、ブラウザの共有メニューから「ホーム画面に追加」し、アイコンから起動してください。</p>
+    <button id="resume">▶　つづける</button>
+  </div>
+</section>
+<div id="overlay" class="home">
+  <div class="art" aria-hidden="true"><img src="../play/assets/mascot.png" alt=""></div><div id="panel">
+  <svg class="brand" viewBox="0 0 116 32" aria-hidden="true" fill="currentColor">
+    <path d="M49 19Q58 5 67 19C74 29 65 31 61 29Q58 28 55 29C48 32 43 26 49 19Z"/>
+    <ellipse cx="52" cy="7" rx="4" ry="5.6" transform="rotate(-12 52 7)"/><ellipse cx="64" cy="7" rx="4" ry="5.6" transform="rotate(12 64 7)"/>
+    <ellipse cx="43" cy="14" rx="3.6" ry="5" transform="rotate(-30 43 14)"/><ellipse cx="73" cy="14" rx="3.6" ry="5" transform="rotate(30 73 14)"/>
+    <path d="m7 12 22 4m-13 9 14-2m79-11-22 4m13 9-14-2" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+  </svg>
+  <h1 id="oTitle" lang="en">Catch me <em>if you can</em></h1>
+  <span id="beta">試作版</span>
+  <div id="oBody"></div>
+  <p id="rotateHint">スマホを横にしてプレイ</p>
+  <button id="oBtn">スタート</button>
+  <button id="guide" aria-controls="info" aria-expanded="false">あそびかた・クレジット</button>
+  <section id="info" aria-label="あそびかた" hidden><button id="back">← もどる</button><div id="instructions"></div>
+  <p id="installTip">ホーム画面に追加するには、iPhoneはSafariの共有、AndroidはChromeのメニューから「ホーム画面に追加」を選んでください。</p>
+  <p id="credit">試作版 1 ｜ 3Dモデル：ネコ・イヌ・人・リビング Tripo H3.5／歩行モーション <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
+</div></div>
+</div>
+<script type="module" src="./src/title.js?p=1"></script>
+</body>
+</html>
