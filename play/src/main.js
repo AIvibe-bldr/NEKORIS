@@ -1,10 +1,11 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=14';
-import { createRadar } from './radar.js?v=14';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?v=15';
+import { loadDaylight, applyDaylight } from './daylight.js?v=15';
+import { createRadar } from './radar.js?v=15';
 import * as THREE from '../vendor/three.module.min.js';
 import { RoomEnvironment } from '../vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=14';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=14';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?v=15';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?v=15';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -25,19 +26,21 @@ if (!lite) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
   scene.environment = pmrem.fromScene(room, 0.04, 0.1, 100, { size: coarse ? 64 : 256 }).texture;
-  scene.environmentIntensity = 0.38;
+  scene.environmentIntensity = .18;
   room.dispose();
   pmrem.dispose();
 }
+let catView = false, gait = 0, motion = 0;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
 
-scene.add(new THREE.HemisphereLight(0xe1ecff, 0xbd9173, lite ? 1.1 : coarse ? 0.46 : 0.34));
-// 太陽は南西の空にあり、窓から室内に差し込む
-const sun = new THREE.DirectionalLight(0xffe7c4, 4.7);
-sun.position.set(-11, 10.5, 13); sun.castShadow = true;
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0xd9c5ae, lite ? 1.32 : .67));
+// 窓からの直射光。ベイク時の光線と同じ向きに合わせる。
+const sun = new THREE.DirectionalLight(0xffe1bc, 4.65);
+sun.position.set(10.6, 7, -20); sun.castShadow = true;
 sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
-Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 2, far: 46 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.016;
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 6.5, bottom: -6.5, near: 2, far: 46 });
+sun.shadow.bias = -.00017; sun.shadow.normalBias = .009;
 scene.add(sun, sun.target);
 
 const { lights } = buildWorld(scene, coarse);
@@ -58,7 +61,7 @@ function resize() {
   document.body.classList.toggle('compact', VH < 470);
   renderer.setSize(VW, VH, false);
   camera.aspect = VW / VH;
-  camera.fov = VW < VH ? 74 : 61;
+  camera.fov = viewFov();
   camera.updateProjectionMatrix();
 }
 const pt = (e) => ({ x: e.clientX, y: e.clientY });
@@ -135,6 +138,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (game.state === 'pause' || e.target instanceof HTMLButtonElement) return;
+  if (e.code === 'KeyV' && !e.repeat) toggleView();
   if (e.code === 'KeyR' && !e.repeat) centerView();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) input.jumpBuf = 0.15;
@@ -144,7 +148,29 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', pause);
 
-const HOME_PITCH = .43;
+const HOME_PITCH = .365;
+const neutralPitch = () => catView ? .08 : HOME_PITCH;
+function viewFov() {
+  if (!catView) return VW < VH ? 74 : 61;
+  return (VW < VH ? 86 : 70) + motion * 3;
+}
+function toggleView() {
+  if (game.state !== 'play' || radar.open) return;
+  catView = !catView;
+  centering = null;
+  camPitch = neutralPitch();
+  motion = gait = 0;
+  cat.model.group.visible = catBlob.visible = !catView;
+  camera.fov = viewFov();
+  camera.near = catView ? .022 : .05;
+  camera.updateProjectionMatrix();
+  distance.disabled = catView;
+  $('catView').setAttribute('aria-pressed', String(catView));
+  $('catView').title = catView ? '後方視点に戻す（V）' : '猫目線に切り替える（V）';
+  $('catView').blur();
+  showMsg(catView ? '猫目線' : '後方視点', .8);
+}
+$('catView').onclick = toggleView;
 let camYaw = Math.PI / 2, camPitch = HOME_PITCH, camDist = 1.7, centering = null;
 const sensitivity = $('sensitivity'), distance = $('distance');
 for (const slider of [sensitivity, distance]) {
@@ -173,10 +199,10 @@ function rotateView(dx, dy, touch) {
   const horizontal = touch ? Math.PI / THREE.MathUtils.clamp(VW * .365, 190, 365) : .0058;
   const vertical = touch ? 1.45 / THREE.MathUtils.clamp(VH * .69, 190, 360) : .0045;
   camYaw -= dx * horizontal * gain;
-  camPitch = THREE.MathUtils.clamp(camPitch + dy * vertical * gain, -.29, 1.34);
+  camPitch = THREE.MathUtils.clamp(camPitch + dy * vertical * gain, catView ? -1.18 : -.29, 1.34);
 }
 canvas.addEventListener('wheel', e => {
-  if (game.state !== 'play' || e.ctrlKey || !e.deltaY) return;
+  if (game.state !== 'play' || catView || e.ctrlKey || !e.deltaY) return;
   e.preventDefault();
   distance.valueAsNumber += Math.sign(e.deltaY) * 5;
   distance.oninput();
@@ -313,7 +339,7 @@ function clearActors() {
 function resetCat() {
   Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true, dashing: false, coyote: 0 });
   syncCatPose(0);
-  camYaw = cat.yaw; camPitch = HOME_PITCH; camDist = 1.7; centering = null;
+  camYaw = cat.yaw; camPitch = neutralPitch(); motion = gait = 0; camDist = 1.7; centering = null;
 }
 function startLevel(n) {
   clearInput(); clearActors(); resetCat(); cat.inv = 2;
@@ -341,6 +367,7 @@ function startLevel(n) {
     scene.add(model.group);
   }
   game.vac = { x: 0, z: 2, dir: 0.4, mesh: buildVacuum(), turn: 0 }; { const bl = makeBlob(0.26, 0.45); bl.position.y = 0.011; game.vac.mesh.add(bl); } scene.add(game.vac.mesh);
+  applyDaylight(scene);
   game.state = 'play'; document.body.classList.add('playing'); $('overlay').classList.add('hide');
   showMsg(`ネズミを ${nm} 匹つかまえよう！`, 2.6);
 }
@@ -407,16 +434,40 @@ function syncCatPose(dt) {
   c.model.update(dt, hs, { run: hs > 4.2, air: !c.onGround, vy: c.vy });
 }
 
+// The eye stays inside the cat's collision volume. Integrate gait by distance
+// travelled and keep the horizon level even when the animated skeleton turns.
+function updateEyes(dt) {
+  const speed = Math.hypot(cat.vx, cat.vz);
+  const strength = reducedMotion.matches || !cat.onGround ? 0 : Math.min(1, speed / 5.8);
+  motion += (strength - motion) * (1 - Math.exp(-9 * dt));
+  gait = (gait + dt * speed * 5.6) % TAU;
+  const eye = Math.min(cat.y + .287 + .009 * motion * Math.sin(gait),
+    ceilingAt(cat.x, cat.z, .1, cat.y + CAT_H) - .055);
+  const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
+  const ahead = .135 * cameraFraction(cat.x, eye, cat.z, .135 * sin, 0, .135 * cos);
+  _pr.x = cat.x + ahead * sin; _pr.z = cat.z + ahead * cos;
+  keepInside(_pr, .12);
+  camera.position.set(_pr.x, eye, _pr.z);
+  const pitch = camPitch + .004 * motion * Math.sin(gait - .45);
+  camera.lookAt(_pr.x + sin * Math.cos(pitch), eye - Math.sin(pitch), _pr.z + cos * Math.cos(pitch));
+  const fov = viewFov();
+  if (Math.abs(camera.fov - fov) > .02) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+}
 function updateCamera(dt, title) {
   if (title) camYaw += dt * .12;
   else if (centering !== null) {
     const k = 1 - Math.exp(-18 * dt);
     camYaw = lerpAngle(camYaw, centering, k);
-    camPitch += (HOME_PITCH - camPitch) * k;
-    if (Math.abs(angDiff(centering, camYaw)) + Math.abs(HOME_PITCH - camPitch) < .002) {
-      camYaw = centering; camPitch = HOME_PITCH; centering = null;
+    camPitch += (neutralPitch() - camPitch) * k;
+    if (Math.abs(angDiff(centering, camYaw)) + Math.abs(neutralPitch() - camPitch) < .002) {
+      camYaw = centering; camPitch = neutralPitch(); centering = null;
     }
   }
+
+  if (catView) return updateEyes(dt);
 
   // Keep the chosen bearing independent of the cat and of collision response.
   // First cap the desired boom at floor/ceiling height, then test the entire
@@ -784,7 +835,7 @@ function step(dt) {
 
 let ratProto = null;
 export async function prepare(progress) {
-  const assets = await loadAssets(scene, progress, coarse, lite);
+  const [assets] = await Promise.all([loadAssets(scene, progress, coarse, lite), loadDaylight()]);
   ratProto = assets.rat;
   setCloth(assets.cloth);
   setCharacterModels(assets.chars);

@@ -165,18 +165,21 @@ html:has(#overlay.reading), body:has(#overlay.reading) {touch-action:pan-y}
 }
 
 /* Keep the centering control beside the map and away from the jump thumb. */
-#centerView {
+#centerView, #catView {
   display:none;position:absolute;top:var(--top);right:calc(var(--right) + var(--radar) + 7px);
   width:44px;height:44px;pointer-events:auto;cursor:pointer;padding:7px;
   color:var(--cream);background:#202542eb;border:2px solid #fff6dc;border-radius:50%;
   box-shadow:0 3px 8px #10193055;
 }
-.playing #centerView {display:block}
-#centerView svg {display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.playing #centerView,.playing #catView {display:block}
+#catView {top:calc(var(--top) + 50px)}
+#catView[aria-pressed=true] {color:var(--ink);background:var(--sun)}
+#centerView svg, #catView svg {display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
 #centerView:active {color:var(--ink);background:var(--sun)}
 #stats,.touch #stats {max-width:calc(100% - var(--radar) - 115px)}
 @container (width < 510px) {
   #centerView {right:var(--right);top:calc(var(--top) + var(--radar) * .7 + 10px)}
+  #catView {right:calc(var(--right) + 50px);top:calc(var(--top) + var(--radar) * .7 + 10px)}
   #stats,.touch #stats {max-width:calc(100% - var(--radar) - 56px)}
 }
 .viewSettings {
@@ -195,4 +198,9 @@ html:has(#overlay.reading), body:has(#overlay.reading) {touch-action:pan-y}
   .viewSettings {margin-top:6px}
   .viewSettings input {height:28px}
   #pauseMenu #resume {margin:6px auto 4px}
+}
+
+.playing #hud::before {
+  content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 50%,rgba(27,19,14,.12) 110%);
 }

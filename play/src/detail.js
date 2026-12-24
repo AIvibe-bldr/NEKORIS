@@ -179,6 +179,12 @@ export function petSurface(scene, cat) {
       float iris = smoothstep(.39,.65,length(xy)) * (1. - smoothstep(.72,1.,length(xy)));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.009,.005,.003) + vec3(.17,.067,.021)*iris, eyeMask*.8);`}
     `, 'roughnessFactor = mix(roughnessFactor, .26, max(eyeMask,nose*.82));',
-    'outgoingLight += vec3(.88,.91,.95)*sparkle + vec3(.018,.016,.014)*eyeMask*smoothstep(-.04,.33,xy.y);');
+    `
+      // Back-scattering at grazing angles softens the silhouette of the coat.
+      float fuzz = pow(1. - min(1.,abs(dot(normal, normalize(vViewPosition)))), 3.);
+      float fur = (1.-eyeMask)*(1.-nose);
+      outgoingLight += (.075 + .23 * outgoingLight) * sqrt(diffuseColor.rgb) * fur * fuzz;
+      outgoingLight += vec3(.88,.91,.95)*sparkle + vec3(.018,.016,.014)*eyeMask*smoothstep(-.04,.33,xy.y);
+    `);
   });
 }
