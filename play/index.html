@@ -8,7 +8,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Catch me if you can">
-<link rel="manifest" href="manifest.json?v=14">
+<link rel="manifest" href="manifest.json?v=15">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <title>Catch me if you can</title>
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -61,8 +61,8 @@
   #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
   body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
 </style>
-<link rel="stylesheet" href="src/ui.css?v=14">
-<link rel="stylesheet" href="src/radar.css?v=14">
+<link rel="stylesheet" href="src/ui.css?v=15">
+<link rel="stylesheet" href="src/radar.css?v=15">
 </head>
 <body>
 <div id="app">
@@ -74,6 +74,9 @@
   </button>
   <button id="centerView" type="button" aria-label="視点を猫の後ろに戻す" title="視点を猫の後ろに戻す（R）" aria-keyshortcuts="R">
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="2.8"/></svg>
+  </button>
+  <button id="catView" type="button" aria-label="猫目線" title="猫目線に切り替える（V）" aria-keyshortcuts="V" aria-pressed="false">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M1.5 12Q6 4.8 12 4.8T22.5 12Q18 19.2 12 19.2T1.5 12Z"/><circle cx="12" cy="12" r="3.6"/></svg>
   </button>
   <div id="stam"><i></i></div>
   <div id="msg"></div>
@@ -121,9 +124,9 @@
   <button id="guide" aria-controls="info" aria-expanded="false">あそびかた・クレジット</button>
   <section id="info" aria-label="あそびかた" hidden><button id="back">← もどる</button><div id="instructions"></div>
   <p id="installTip">ホーム画面に追加するには、iPhoneはSafariの共有、AndroidはChromeのメニューから「ホーム画面に追加」を選んでください。</p>
-  <p id="credit">v14 ｜ 3Dモデル：ネコ・イヌ・人・リビング Tripo H3.5／歩行モーション <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
+  <p id="credit">v15 ｜ 3Dモデル：ネコ・イヌ・人・リビング Tripo H3.5／歩行モーション <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
 </div></div>
 </div>
-<script type="module" src="./src/title.js?v=14"></script>
+<script type="module" src="./src/title.js?v=15"></script>
 </body>
 </html>

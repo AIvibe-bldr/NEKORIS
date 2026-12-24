@@ -1,7 +1,7 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=14';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?v=15';
 import * as THREE from '../vendor/three.module.min.js';
-import { rng } from './world.js?v=14';
+import { rng } from './world.js?v=15';
 import { clone as cloneSkinned } from '../vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -456,7 +456,7 @@ function spawn(proto) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.name !== 'Vibrissae';
-    o.receiveShadow = !!proto.arm || proto === protos.dog;
+    o.receiveShadow = true;
     o.frustumCulled = false;
   });
   const inner = new THREE.Group(); inner.scale.setScalar(proto.s); inner.position.copy(proto.off); inner.add(root);
@@ -499,6 +499,7 @@ export function makeCat() {
   const { walk, run, idle, leap } = m.acts;
   const B = rig(m, root, { neck: 'Neck', head: 'Head', ears: ['EarL', 'EarR'], tail: ['TailBase', 'TailMid', 'TailTip'] });
   const bones = Object.values(B).flat();
+  const paws = pawShadows(m.group, root, .53);
   const coat = root.getObjectByName('Down');
   if (coat) { coat.castShadow = false; coat.visible = furOn; shells.push(coat); }
   walk.paused = run.paused = leap.paused = true;
@@ -536,13 +537,14 @@ export function makeCat() {
     });
     const pitch = Math.max(-0.45, Math.min(0.45, -(o.vy || 0) * 0.07)) * air;
     m.inner.rotation.x += (pitch - m.inner.rotation.x) * k;
+    paws.update(o.air);
   } };
 }
 // 足先を追う接地影。振り上げた足の影は小さくする。
-function pawShadows(group, root) {
+function pawShadows(group, root, scale = 1) {
   const feet = ['ForeLPaw', 'ForeRPaw', 'RearLPaw', 'RearRPaw']
     .map(name => root.getObjectByName(name)).filter(Boolean);
-  const stamp = makeBlob(0.095, 0.52);
+  const stamp = makeBlob(.099 * scale, .64);
   stamp.geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(stamp.geometry, stamp.material, feet.length);
   mesh.frustumCulled = false;
@@ -550,10 +552,12 @@ function pawShadows(group, root) {
   group.add(mesh);
   const pos = new THREE.Vector3(), transform = new THREE.Matrix4();
   return {
-    update() {
+    update(air) {
+      mesh.visible = !air;
+      if (air) return;
       feet.forEach((foot, i) => {
         group.worldToLocal(foot.getWorldPosition(pos));
-        const size = clamp01(1.27 - pos.y * 8);
+        const size = clamp01(1.32 - pos.y * 9 / scale);
         transform.makeScale(size * 0.8, 1, size);
         transform.setPosition(pos.x, 0.012, pos.z + 0.008);
         mesh.setMatrixAt(i, transform);
