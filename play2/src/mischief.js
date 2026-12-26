@@ -1,17 +1,26 @@
 // いたずらできる小物、割れた破片、ネコの寝床。
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { props, boxes, groundAt } from './world.js?p=1';
+import { props, boxes, groundAt } from './world.js?p=2';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...o });
+const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const rand = (a, b) => a + Math.random() * (b - a);
 export const NEST = { x: -1.35, z: .12, r: .72 };
+
+/** 寝床の印。猫の肉球を線画なしの面で描く */
+export function pawMark(g, x, y, r) {
+  g.save(); g.translate(x, y); g.scale(r / 14, r / 14);
+  g.beginPath(); g.ellipse(0, 4.4, 6.6, 5.2, 0, 0, 7); g.fill();
+  for (const [px, py, a] of [[-8.6, -1.6, -.45], [-3.4, -6.8, -.12], [3.4, -6.8, .12], [8.6, -1.6, .45]]) { g.beginPath(); g.ellipse(px, py, 2.6, 3.7, a, 0, 7); g.fill(); }
+  g.restore();
+}
 
 /** 絵文字1つの板。サイズは画面の高さに対する割合（fixed）か、メートル */
 export function icon(text, size, fixed = false, bg = null) {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
-  if (bg) { g.fillStyle = bg; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill(); g.lineWidth = 7; g.strokeStyle = '#202542'; g.stroke(); }
-  g.fillStyle = '#202542'; g.font = `900 ${bg ? 78 : 96}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 64, 70);
+  if (bg) { g.fillStyle = bg; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();  }
+  g.fillStyle = '#1c1712'; g.font = `900 ${bg ? 78 : 96}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; if (text) g.fillText(text, 64, 70); else pawMark(g, 64, 66, 40);
   const map = new THREE.CanvasTexture(c); map.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, depthTest: !fixed, transparent: true, toneMapped: false, sizeAttenuation: !fixed }));
   s.scale.setScalar(size); s.renderOrder = 9;
@@ -21,17 +30,35 @@ export function icon(text, size, fixed = false, bg = null) {
 export function createMischief(scene, { noise, sfx }) {
   // ── 寝床 ──
   const nest = new THREE.Group(); nest.position.set(NEST.x, 0, NEST.z);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(.4, .115, 12, 36), std(0xb98a5a, { roughness: 1 }));
-  rim.rotation.x = Math.PI / 2; rim.position.y = .1; rim.scale.z = .8; rim.castShadow = rim.receiveShadow = true;
-  const pad = new THREE.Mesh(new THREE.CylinderGeometry(.37, .39, .07, 32), std(0xf3dfc0, { roughness: 1 })); pad.position.y = .05; pad.receiveShadow = true;
+  // 起毛した布のベッド。縁の一か所が低く、中央がくぼむ
+  const weave = new THREE.TextureLoader().load('../play/assets/textures/denim_fabric/denim_fabric_nor_gl_1k.jpg');
+  weave.wrapS = weave.wrapT = THREE.RepeatWrapping; weave.repeat.set(9, 2);
+  const cloth = (color, scale) => std(color, { roughness: 1, normalMap: weave, normalScale: new THREE.Vector2(scale, scale) });
+  const profile = [[.485, 0], [.525, .03], [.54, .08], [.525, .13], [.485, .162], [.435, .158], [.395, .12], [.375, .075]].map(([r, y]) => new THREE.Vector2(r, y));
+  const soften = (geometry, amount) => {
+    const p = geometry.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x);
+      const dip = 1 - .42 * Math.exp(-((angle(a - 2.2)) ** 2) / .16);
+      const fold = 1 + amount * (.5 * Math.sin(a * 11 + 1.3) + .5 * Math.sin(a * 17 + y * 30));
+      p.setXYZ(i, x * fold, y * (y > .05 ? dip : 1) + amount * .12 * Math.sin(a * 7), z * fold);
+    }
+    geometry.computeVertexNormals();
+    return geometry;
+  };
+  const rim = new THREE.Mesh(soften(new THREE.LatheGeometry(new THREE.SplineCurve(profile).getPoints(28), 96), .012), cloth(0x8d7f6d, 1.1));
+  rim.material.side = THREE.DoubleSide; rim.castShadow = rim.receiveShadow = true;
+  const cushion = [[0, .052], [.12, .055], [.25, .068], [.34, .078], [.4, .06]].reverse().map(([r, y]) => new THREE.Vector2(r, y));
+  const pad = new THREE.Mesh(soften(new THREE.LatheGeometry(new THREE.SplineCurve(cushion).getPoints(20), 72), .006), cloth(0xd9cdb8, .8));
+  pad.material.side = THREE.DoubleSide; pad.receiveShadow = true;
   const ring = new THREE.Mesh(new THREE.RingGeometry(NEST.r - .05, NEST.r, 48), new THREE.MeshBasicMaterial({ color: 0xffce43, transparent: true, opacity: .8, depthWrite: false, toneMapped: false }));
   ring.rotation.x = -Math.PI / 2; ring.position.y = .014; ring.renderOrder = 3;
   const fc = document.createElement('canvas'); fc.width = 4; fc.height = 64;
   { const g = fc.getContext('2d'), k = g.createLinearGradient(0, 0, 0, 64); k.addColorStop(0, '#fff0'); k.addColorStop(1, '#fff'); g.fillStyle = k; g.fillRect(0, 0, 4, 64); }
   const fade = new THREE.CanvasTexture(fc);
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.5, .52, 1.5, 32, 1, true), new THREE.MeshBasicMaterial({ map: fade, color: 0xffd766, transparent: true, opacity: .34, depthWrite: false, toneMapped: false }));
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(.5, .52, 1.5, 32, 1, true), new THREE.MeshBasicMaterial({ map: fade, color: 0xffd766, transparent: true, opacity: .16, depthWrite: false, toneMapped: false }));
   beam.position.y = .76;
-  const sign = icon('🏠', .085, true, '#ffce43'); sign.position.y = 1.0;       // 壁ごしにも見える道しるべ
+  const sign = icon('', .058, true, '#e6b566'); sign.position.y = 1.0;       // 壁ごしにも見える道しるべ
   nest.add(rim, pad, ring, beam, sign); scene.add(nest);
 
   // ── 小物 ──
@@ -139,11 +166,12 @@ export function createMischief(scene, { noise, sfx }) {
     update(dt, cat) {
       time += dt;
       const loaded = cat.carry.length > 0;
-      ring.material.opacity = loaded ? .65 + .3 * Math.sin(time * 6) : .3;
+      ring.visible = loaded; ring.material.opacity = .5 + .2 * Math.sin(time * 4);
       beam.visible = sign.visible = loaded;
       const far = Math.hypot(cat.x - NEST.x, cat.z - NEST.z);
       sign.visible = loaded && far > 1.6;
       for (const p of list) {
+        if (p.id === 'washer') p.mat.opacity += ((p.on ? .88 : 0) - p.mat.opacity) * Math.min(1, dt * 5);
         if (!p.on) continue;
         p.t += dt;
         if (p.id === 'tv') p.mat.emissive.setHSL((time * .23) % 1, .55, .5 + .12 * Math.sin(time * 9)), p.mat.emissiveIntensity = .9;

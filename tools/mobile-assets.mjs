@@ -1,4 +1,5 @@
 // Run with node tools/mobile-assets.mjs (requires ImageMagick's convert).
+// Pass furniture names (node tools/mobile-assets.mjs kitchen-chair) to pack only those.
 // Pack smaller mip sources into the same models. Leave animation, skins,
 // custom LOD metadata and all non-image buffer views intact.
 import { readFileSync, writeFileSync, mkdirSync, readdirSync } from 'node:fs';
@@ -51,6 +52,9 @@ function pack(path, colorSize, detailSize) {
   out.writeUInt32LE(out.length, 8);
   save(path, out);
 }
+const only = process.argv.slice(2);
+for (const name of only) pack(`glb/${name}.glb`, 512, 256);
+if (only.length) process.exit();
 for (const file of readdirSync('characters')) {
   // Residents have a separate reduced mesh and face textures on phones.
   if (file === 'residents.glb') continue;

@@ -1,10 +1,10 @@
 // 説明を読むだけなら WebGL の初期化もモデルの展開も不要。
-import { isTouch, audio, expandScreen } from './device.js?p=1';
+import { isTouch, audio, expandScreen } from './device.js?p=2';
 
 const $ = id => document.getElementById(id);
 if (isTouch) document.body.classList.add('touch');
 const button = $('oBtn');
-const HELP = `<p>ネズミをくわえて、🏠 の寝床まで運ぼう。<br>人とイヌに見つからないように！</p><ul>
+const HELP = `<p>ネズミをくわえて、寝床まで運ぼう。<br>人とイヌに見つからないように！</p><ul>
 <li>🐭 ネズミに触れるとくわえる。3匹まで。1匹なら100点、2匹まとめて400点、3匹まとめて900点！</li>
 <li>⚠️ くわえている間は少し遅く、ネズミが鳴いてイヌが寄ってくる。捕まると全部逃げられる</li>
 <li>👁️ 見られていると「？」と目のゲージがたまり、いっぱいで追いかけてくる。物かげに入るか、ゆっくり歩こう</li>
@@ -42,7 +42,7 @@ button.onclick = async () => {
     button.disabled = true;
     button.textContent = '読み込み中… 0%';
     try {
-      const module = await import('./main.js?p=1');
+      const module = await import('./main.js?p=2');
       await module.prepare(progress => {
         button.textContent = '読み込み中… ' + Math.round(progress * 100) + '%';
       });
@@ -52,7 +52,7 @@ button.onclick = async () => {
       console.error(error);
       $('oBody').innerHTML = '<p class="load-error">読み込めませんでした。Safariで開き直すか、軽量版をお試しください。</p>';
       button.textContent = '軽量版を開く';
-      button.onclick = () => location.replace('?p=1&lite=1');
+      button.onclick = () => location.replace('?p=2&lite=1');
       return;
     } finally {
       button.disabled = false;

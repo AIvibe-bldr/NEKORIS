@@ -7,7 +7,7 @@ export function dressLounge(scene, { M, V, std, plane, weaveN, tex }) {
     normalMap: weaveN, normalScale: new THREE.Vector2(0.2, 0.2),
     roughness: 1, vertexColors: true, side: THREE.DoubleSide, emissive: 0x342b21,
   });
-  function windowDress(x, z, width, angle) {
+  function windowDress(x, z, width, angle, { sides = [-1, 1], bottom = .047 } = {}) {
     const frame = new THREE.Group();
     frame.position.set(x, 0, z);
     frame.rotation.y = angle;
@@ -15,7 +15,7 @@ export function dressLounge(scene, { M, V, std, plane, weaveN, tex }) {
     rod.rotation.z = Math.PI / 2;
     rod.position.y = 2.36;
     frame.add(rod);
-    for (const side of [-1, 1]) {
+    for (const side of sides) {
       const cap = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 8), brass);
       cap.position.set(side * (width / 2 + 0.37), 2.36, 0);
       frame.add(cap);
@@ -28,7 +28,7 @@ export function dressLounge(scene, { M, V, std, plane, weaveN, tex }) {
         const fold = u * Math.PI * 10 + 0.38 * Math.sin(5 * v + 7 * u + side);
         const span = width / 2 + 0.29 - (0.5 + 0.16 * (1 - v) ** 2) * u;
         const depth = Math.cos(fold);
-        position.setXYZ(i, side * span, 0.047 + v * 2.30 + (1 - v) * 0.012 * depth, 0.053 * depth + 0.013 * Math.sin(7 * u));
+        position.setXYZ(i, side * span, bottom + v * (2.347 - bottom) + (1 - v) * 0.012 * depth, 0.053 * depth + 0.013 * Math.sin(7 * u));
         uv.setXY(i, u, v * 4);
         const shade = (0.76 + 0.22 * depth) * Math.min(1, 0.65 + 5 * v);
         colors.push(shade, shade, shade);
@@ -71,6 +71,7 @@ export function dressLounge(scene, { M, V, std, plane, weaveN, tex }) {
   const map = tex(1024, 800, floorLight);
   const material = new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false });
   plane(-10, -7, -0.1, 0.9, 0.009, material).renderOrder = 1;
+  return { windowDress };
 }
 
 // 床板とラグに重ねる窓の反射と家具の接地影。左上がリビングの北西の角。
@@ -90,18 +91,9 @@ function floorLight(g, width, height) {
     g.fillRect(-1, -1, 2, 2);
     g.restore();
   }
-  pool(-3, -5.93, 1.74, 2.65, 0.3, '#fff4d7');
-  pool(-8.83, -1.4, 2.4, 1.48, 0.29, '#fff4d7');
-  pool(-4.3, -1.6, 1.4, 1.4, 0.21, '#ffca7a');
-  g.save();
-  g.translate(-3, -6.82);
-  g.transform(1, 0, 0.30, 1, 0, 0);
-  g.fillStyle = '#ffefd43f';
-  g.filter = 'blur(7px)';
-  for (const x of [-0.81, 0.055]) {
-    for (const z of [0.25, 1.48]) g.fillRect(x, z, 0.755, 1.06);
-  }
-  g.restore();
+  pool(-3, -5.93, 1.52, 2.1, 0.12, '#fff4d7');
+  pool(-8.83, -1.4, 2.4, 1.48, 0.12, '#d1e4ff');
+  pool(-4.3, -1.6, 1.4, 1.4, 0.11, '#ffca7a');
   for (const x of [-6.7, -6, -5.3]) {
     pool(x, -1.91, 0.92, 0.82, 0.59);
     pool(x, -6.72, 1.03, 0.55, 0.64);

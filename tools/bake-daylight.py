@@ -1,7 +1,7 @@
-"""Regenerate play/assets/daylight.bin.gz after changing furniture or windows.
+"""Regenerate <game>/assets/daylight.bin.gz after changing furniture or windows.
 
 Offline build only. Install numpy, scipy, embreex, playwright and Chromium.
-Run python tools/bake-daylight.py from the repo root. No GPU required.
+Run python tools/bake-daylight.py [play|play2] from the repo root. No GPU required.
 """
 import base64
 import gzip
@@ -9,6 +9,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
+import sys
 from threading import Thread
 
 import numpy as np
@@ -16,14 +17,17 @@ from embreex import mesh_construction, rtcore_scene
 from playwright.sync_api import sync_playwright
 from scipy.ndimage import gaussian_filter
 
-PLAY = Path(__file__).resolve().parents[1] / "play"
+ROOT = Path(__file__).resolve().parents[1]
+GAME = sys.argv[1] if len(sys.argv) > 1 else "play"
+if GAME not in ("play", "play2"):
+    raise SystemExit("play or play2")
 SHAPE = (140, 27, 200)  # 10 cm cells, X runs fastest in WebGL
 SUN = np.array([.53, .35, -1], dtype='f')
 SUN /= np.linalg.norm(SUN)
 
 # Load the same scene graph as the client without spawning any characters.
 EXPORT = """async () => {
-  const THREE = await import('./vendor/three.module.min.js');
+  const THREE = await import('/play/vendor/three.module.min.js');
   const {buildWorld, loadAssets} = await import('./src/world.js');
   const scene = new THREE.Scene();
   buildWorld(scene);
@@ -64,14 +68,14 @@ EXPORT = """async () => {
 
 
 def triangles():
-    handler = partial(SimpleHTTPRequestHandler, directory=PLAY)
+    handler = partial(SimpleHTTPRequestHandler, directory=ROOT)
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
-        browser = pw.chromium.launch(executable_path=shutil.which('chromium'))
+        browser = pw.chromium.launch(executable_path=shutil.which('chromium') or '/opt/pw-browsers/chromium')
         page = browser.new_page()
         failed = []
-        page.on('response', lambda r: failed.append(r.url) if r.status >= 400 else None)
-        page.goto(f'http://127.0.0.1:{server.server_port}/')
+        page.on('response', lambda r: failed.append(r.url) if r.status >= 400 and 'favicon' not in r.url else None)
+        page.goto(f'http://127.0.0.1:{server.server_port}/{GAME}/')
         length = page.evaluate(EXPORT)
         if failed:
             raise RuntimeError(failed)
@@ -125,7 +129,7 @@ def bake():
         volume[..., i] = gaussian_filter(volume[..., i], sigma, mode='nearest')
     volume[..., 1:3] = np.sqrt(volume[..., 1:3])
     data = np.round(np.clip(volume, 0, 1) * 255).astype('u1').tobytes()
-    (PLAY / 'assets/daylight.bin.gz').write_bytes(gzip.compress(data, mtime=0))
+    (ROOT / GAME / 'assets/daylight.bin.gz').write_bytes(gzip.compress(data, mtime=0))
 
 
 if __name__ == '__main__':

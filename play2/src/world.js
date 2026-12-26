@@ -1,6 +1,7 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?p=1';
-import { loadDetails } from './detail.js?p=1';
+import { dressLounge } from './lounge.js?p=2';
+import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=2';
+import { loadDetails } from './detail.js?p=2';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../../play/vendor/GLTFLoader.js';
@@ -384,7 +385,7 @@ export function indoorLighting(scene, fixtures, mobile) {
   key.shadow.mapSize.set(768, 768);
   key.shadow.camera.near = 0.18;
   key.shadow.bias = -0.00025;
-  key.shadow.normalBias = 0.009;
+  key.shadow.normalBias = 0.03;
   scene.add(key, key.target);
   let current;
   return (cat, dt) => {
@@ -401,7 +402,7 @@ export function indoorLighting(scene, fixtures, mobile) {
       key.position.set(current[0], WALL_H - .17, current[1]);
       key.target.position.set(current[0], 0, current[1]);
     }
-    key.intensity = Math.min(3.6, key.intensity + dt * 12);
+    key.intensity = Math.min(2.3, key.intensity + dt * 12);
   };
 }
 
@@ -490,6 +491,7 @@ export function buildWorld(scene, mobile = false) {
   const floorMat = (t, rough, ns) => std(0xffffff, { map: t, normalMap: normalFrom(t, 2.5), normalScale: new THREE.Vector2(ns, ns), roughness: rough });
   const woodF = floorMat(woodTex(10, 7), 0.5, 0.5), tileA = floorMat(tileTex(9.9, 7.9), 0.32, 0.8), tileB = floorMat(tileTex(4.9, 3.9), 0.32, 0.8);
   plane(-10, -7, 10, 7, 0, woodF); plane(0.1, -7, 10, 0.9, 0.003, tileA); plane(5.1, 3.1, 10, 7, 0.003, tileB);
+  woodF.userData.polishedFloor = true;
   photoTex(woodF, 'laminate_floor_02', 12, 8.4, true); photoTex(tileA, 'floor_tiles_06', 6.6, 5.27, true); photoTex(tileB, 'floor_tiles_06', 3.27, 2.6, true);
   photoTex(M.wall, 'painted_plaster_wall', 1, 1, false);
   V(-10.2, -7.2, 10.2, 7.2, WALL_H, WALL_H + 0.15, M.ceil);          // 天井（日光をさえぎる）
@@ -502,8 +504,10 @@ export function buildWorld(scene, mobile = false) {
   const lintel = (x0, z0, x1, z1) => {
     worldUV(B(x0, z0, x1, z1, 2.08, WALL_H, M.wall));
     const horiz = x1 - x0 > z1 - z0, e = 0.03;
-    if (horiz) { V(x0 - 0.05, z0 - e, x0, z1 + e, 0, 2.08, M.base); V(x1, z0 - e, x1 + 0.05, z1 + e, 0, 2.08, M.base); V(x0 - 0.05, z0 - e, x1 + 0.05, z1 + e, 2.08, 2.14, M.base); }
-    else { V(x0 - e, z0 - 0.05, x1 + e, z0, 0, 2.08, M.base); V(x0 - e, z1, x1 + e, z1 + 0.05, 0, 2.08, M.base); V(x0 - e, z0 - 0.05, x1 + e, z1 + 0.05, 2.08, 2.14, M.base); }
+    // 枠の内側の面は壁の端より少し出す（同じ位置に重ねると、ちらつく）
+    const t = 0.014;
+    if (horiz) { V(x0 - 0.05, z0 - e, x0 + t, z1 + e, 0, 2.08 - t, M.base); V(x1 - t, z0 - e, x1 + 0.05, z1 + e, 0, 2.08 - t, M.base); V(x0 - 0.05, z0 - e, x1 + 0.05, z1 + e, 2.08 - t, 2.14, M.base); }
+    else { V(x0 - e, z0 - 0.05, x1 + e, z0 + t, 0, 2.08 - t, M.base); V(x0 - e, z1 - t, x1 + e, z1 + 0.05, 0, 2.08 - t, M.base); V(x0 - e, z0 - 0.05, x1 + e, z1 + 0.05, 2.08 - t, 2.14, M.base); }
   };
   // 外壁（窓は本当に開いていて、日光が差し込む）
   const glass = std(0xcfe6ff, { transparent: true, opacity: 0.1, roughness: 0.03, depthWrite: false });
@@ -547,10 +551,10 @@ export function buildWorld(scene, mobile = false) {
     const mat = new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, toneMapped: false });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 24), mat);
     sky.position.y = 1.6; sky.scale.x = -1; sky.rotation.y = 2.2; parent.add(sky);
-    texJobs.push({ url: 'assets/sky/suburban_garden.jpg', apply: (tx) => { tx.colorSpace = THREE.SRGBColorSpace; mat.map = tx; mat.color.setScalar(1.25); mat.needsUpdate = true; } });
+    texJobs.push({ url: 'assets/sky/suburban_garden.jpg', apply: (tx) => { tx.colorSpace = THREE.SRGBColorSpace; mat.map = tx; mat.color.setScalar(1.6); mat.needsUpdate = true; } });
   }
   // 窓からの空の明かり（補助光）
-  for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xd6e6ff, 5, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
+  for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xcaddff, 3.9, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
   // 通信に失敗した場合は手続き生成の絵とラグを残す。
   function decor(name, material) {
     texJobs.push({ url: `assets/textures/${name}.jpg`, apply(t) {
@@ -573,20 +577,20 @@ export function buildWorld(scene, mobile = false) {
     backing.position.z = -0.002;
     picture.add(frame, backing);
   }
-  art(-2.5, 1.6, 1.105, '+z', 0.9, 0.6, 5); art(3, 1.6, 1.105, '+z', 0.6, 0.8, 9, 'plum-print');
+  art(-2.5, 1.6, 1.105, '+z', 0.92, 0.69, 5, 'sunset-print'); art(3, 1.6, 1.105, '+z', 0.6, 0.8, 9, 'plum-print');
   art(-7.83, 1.70, 0.895, '-z', 0.71, 0.94, 11, 'plum-print');
   art(-2.00, 1.6, 0.895, '-z', 1.04, 0.78, 21, 'sunset-print');
-  art(-9.995, 1.7, 5, '+x', 0.8, 0.5, 33); art(-1.895, 1.6, 5, '+x', 0.7, 0.9, 41); art(0.105, 1.7, -5.6, '+x', 0.6, 0.6, 51);
+  art(-9.995, 2.0, 5, '+x', 0.72, 0.54, 33, 'sunset-print'); art(-1.895, 1.6, 5, '+x', 0.6, 0.8, 41, 'plum-print'); art(0.105, 1.7, -5.6, '+x', 0.51, 0.68, 51, 'plum-print');
   const lights = [[-5, -3], [5, -3], [-5, 2], [5, 2], [-6, 5], [1.5, 5], [7.5, 5]];
   for (const [x, z] of lights) cyl(x, z, 0.24, WALL_H - 0.06, WALL_H, M.lamp, 0.24, false);
   for (const [x, z, i] of [[-5, -3, 9], [5, -3, 9], [-6, 5, 6], [1.5, 5, 6]]) {
-    const pl = new THREE.PointLight(0xffdfb6, mobile ? i : i * 0.8, 9, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
+    const pl = new THREE.PointLight(0xffe4c6, i * (mobile ? .3 : .19), 9, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
   }
 
   // ── リビング ──
   const rug = std(0xffffff, { map: rugTex('#7a3b35', '#d8c39a', '#e9dcc0'), roughness: 1, normalMap: weaveN });
   decor('lounge-rug', rug);
-  dressLounge(scene, { M, V, std, plane, weaveN, tex });
+  const { windowDress } = dressLounge(scene, { M, V, std, plane, weaveN, tex });
   plane(-8.21, -5.53, -3.79, -2.35, 0.006, rug);
   piece('lounge-console', [-7.2, -6.98, -4.8, -6.5, 0, 0.5], -Math.PI / 2, () => {
     B(-7.2, -6.98, -4.8, -6.5, 0, 0.5, M.woodDark);
@@ -695,8 +699,8 @@ export function buildWorld(scene, mobile = false) {
     cyl(-4.3, -1.6, 0.16, 0, 0.03, M.steelDark); cyl(-4.3, -1.6, 0.015, 0.03, 1.5, M.steelDark);
     cyl(-4.3, -1.6, 0.2, 1.42, 1.72, M.lamp, 0.13, false); col(-4.36, -1.66, -4.24, -1.54, 0, 1.5);
   });
-  if (!mobile) {
-    const fl = new THREE.PointLight(0xffc98a, 3, 6, 1.8);
+  {
+    const fl = new THREE.PointLight(0xffbd75, 2.1, 5, 1.8);
     fl.position.set(-4.3, 1.3, -1.9);
     parent.add(fl);
   }
@@ -709,18 +713,21 @@ export function buildWorld(scene, mobile = false) {
   B(-9.88, 0.1, -9.2, 0.78, 1.5, 1.56, M.carpet, { r: 0.02 });
 
   // ── キッチン・ダイニング ──
-  B(0.5, -6.98, 1.4, -6.2, 0, 1.85, M.metal, { r: 0.03 });                          // 冷蔵庫
-  V(1.3, -6.2, 1.33, -6.17, 0.9, 1.6, M.steelDark);
-  const cabM = std(0xffffff, { map: doorsTex('#e6e1d6', '#bdb7a8', 14), roughness: 0.5 });
-  V(1.5, -6.98, 9.98, -6.32, 0, 0.86, cabM); V(1.5, -6.98, 9.98, -6.28, 0.86, 0.9, M.stone); col(1.5, -6.98, 9.98, -6.28, 0, 0.9);
-  B(1.5, -6.98, 9.98, -6.62, 1.5, 2.25, std(0xffffff, { map: doorsTex('#e6e1d6', '#bdb7a8', 14), roughness: 0.5 }));
+  piece('kitchen-fridge', [0.5, -6.98, 1.4, -6.17, 0, 1.85], -Math.PI / 2, () => {     // 冷蔵庫
+    B(0.5, -6.98, 1.4, -6.2, 0, 1.85, M.white, { r: 0.03 });
+    V(0.5, -6.21, 1.4, -6.196, 0.68, 0.69, M.black);
+    V(0.6, -6.2, 0.625, -6.17, 0.85, 1.5, M.steelDark); V(0.6, -6.2, 1.3, -6.17, 0.58, 0.6, M.steelDark);
+  });
+  const cabM = shaker(std, '#dcd6c8', 14);
+  fitDoors(V(1.5, -6.98, 9.98, -6.32, 0, 0.86, cabM), 14); V(1.5, -6.98, 9.98, -6.28, 0.86, 0.9, M.stone); col(1.5, -6.98, 9.98, -6.28, 0, 0.9);
+  fitDoors(B(1.5, -6.98, 9.98, -6.62, 1.5, 2.25, cabM), 14);
   V(3.6, -6.9, 4.4, -6.36, 0.9, 0.912, M.black);                                    // コンロ
   for (const [x, z] of [[3.8, -6.75], [4.2, -6.75], [3.8, -6.5], [4.2, -6.5]]) cyl(x, z, 0.08, 0.912, 0.918, M.steelDark, 0.08, false);
   V(6, -6.85, 6.9, -6.4, 0.895, 0.905, M.metal);                                    // シンク
-  cyl(6.45, -6.86, 0.018, 0.9, 1.2, M.metal);
+  cyl(6.45, -6.86, 0.014, 0.9, 1.2, M.metal);
   props.pan = cyl(8.2, -6.6, 0.11, 0.9, 1.12, M.red);                                           // 鍋
   cyl(9.3, -6.6, 0.08, 0.9, 1.2, M.white);
-  V(5, -4.4, 7, -3.5, 0, 0.86, std(0xffffff, { map: doorsTex('#5d6f78', '#3f4d54', 3), roughness: 0.5 }));   // アイランド
+  fitDoors(V(5, -4.4, 7, -3.5, 0, 0.86, shaker(std, '#5a6462', 3)), 3);   // アイランド
   V(4.95, -4.45, 7.05, -3.45, 0.86, 0.9, M.woodLight, { r: 0.012 }); col(4.95, -4.45, 7.05, -3.45, 0, 0.9);
   cyl(6, -3.95, 0.16, 0.9, 0.97, M.wicker, 0.2);
   props.fruit = [];
@@ -730,11 +737,11 @@ export function buildWorld(scene, mobile = false) {
   piece('WoodenTable_01', [2.2, -2.05, 4.4, -1.15, 0, 0.75], 0, () => {                // ダイニングテーブル
     B(2.2, -2.05, 4.4, -1.15, 0.7, 0.75, M.wood, { table: true, r: 0.015 }); legs(2.28, -1.97, 4.32, -1.23, 0.7, 0.08, M.wood);
   });
-  const chair = (x, z, back) => piece('dining_chair_02', [x - 0.23, z - 0.27, x + 0.23, z + 0.27, 0, 0.96], back > 0 ? Math.PI : 0, () => {   // back: 背もたれが+z側なら1、-z側なら-1
+  const chair = (x, z, back) => piece('kitchen-chair', [x - 0.27, z - 0.26, x + 0.27, z + 0.26, 0, 0.88], back * Math.PI / 2, () => {   // back: 背もたれが+z側なら1、-z側なら-1
     B(x - 0.21, z - 0.21, x + 0.21, z + 0.21, 0.4, 0.45, M.woodLight, { r: 0.012 });
     legs(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 0.4, 0.04, M.woodLight);
     const bz = z + back * 0.19;
-    B(x - 0.21, bz - 0.02, x + 0.21, bz + 0.02, 0.6, 0.92, M.woodLight, { r: 0.012 });
+    B(x - 0.21, bz - 0.02, x + 0.21, bz + 0.02, 0.6, 0.88, M.woodLight, { r: 0.012 });
     V(x - 0.2, bz - 0.02, x - 0.16, bz + 0.02, 0.45, 0.6, M.woodLight); V(x + 0.16, bz - 0.02, x + 0.2, bz + 0.02, 0.45, 0.6, M.woodLight);
   });
   chair(2.8, -2.42, -1); chair(3.8, -2.42, -1); chair(2.8, -0.78, 1); chair(3.8, -0.78, 1);
@@ -742,22 +749,19 @@ export function buildWorld(scene, mobile = false) {
   cyl(8.9, 0.2, 0.46, 0, 0.1, std(0x6b4a38, { roughness: 1 }), 0.4);                // 犬のベッド
   cyl(8.9, 0.2, 0.33, 0.06, 0.12, M.cushion, 0.33);
   cyl(9.55, -1.3, 0.1, 0, 0.06, M.metal, 0.085); cyl(9.55, -1.0, 0.1, 0, 0.06, M.metal, 0.085);   // えさ皿
-  cyl(0.55, 0.5, 0.16, 0, 0.5, M.steelDark, 0.18); col(0.38, 0.33, 0.72, 0.67, 0, 0.5);           // ゴミ箱
+  cyl(0.55, 0.5, 0.16, 0, 0.5, std(0x9a9c9b, { roughness: 0.42, metalness: 0.4 }), 0.18); col(0.38, 0.33, 0.72, 0.67, 0, 0.5);           // ゴミ箱
 
   // ── 廊下 ──
-  B(9.5, 1.3, 9.98, 2.7, 0, 0.9, std(0xffffff, { map: doorsTex('#c9a373', '#8f6c44', 1), roughness: 0.6 }));   // 下駄箱
+  fitDoors(B(9.5, 1.3, 9.98, 2.7, 0, 0.9, shaker(std, '#b48d60', 2)), 2, 'x');   // 下駄箱
   piece('ClassicConsole_01', [-0.75, 2.4, 0.75, 2.9, 0, 0.86], Math.PI, () => {                                  // コンソール
     B(-0.7, 2.43, 0.7, 2.88, 0.8, 0.86, M.woodDark, { table: true }); legs(-0.68, 2.45, 0.68, 2.86, 0.8, 0.04, M.woodDark);
   });
   props.jar = cyl(-0.3, 2.66, 0.06, 0.86, 1.1, M.pot, 0.035);
   V(-9.99, 1.45, -9.95, 2.55, 0, 2.05, std(0x6b4630, { roughness: 0.5 }), { cast: false });                     // 玄関ドア
   cyl(-9.93, 2.4, 0.02, 1.0, 1.04, M.metal);
-  plane(-9.7, 1.6, -8.9, 2.4, 0.005, std(0x4b5a44, { roughness: 1 }));
-  plane(-4, 1.5, 4, 2.5, 0.005, std(0xffffff, { map: rugTex('#3d4f63', '#c8b78f', '#d9cfb6'), roughness: 1 }));
 
   // ── 寝室 ──
-  plane(-7.5, 3.9, -5.5, 6.1, 0.006, std(0xffffff, { map: rugTex('#b8ad9a', '#8d7f66', '#f0e9da'), roughness: 1 }));
-  piece('GothicBed_01', [-9.98, 4.12, -7.68, 5.88, 0, 1.7], Math.PI / 2, () => {
+  piece('bedroom-bed', [-9.98, 4.12, -7.68, 5.88, 0, 1.05], 0, () => {
   V(-9.75, 4.2, -7.7, 5.8, 0.2, 0.32, M.woodLight); V(-9.72, 4.23, -7.72, 5.77, 0.32, 0.55, M.linen, { r: 0.07 });   // ベッド
   V(-8.9, 4.19, -7.69, 5.81, 0.46, 0.6, M.duvet, { r: 0.06 });
   V(-9.62, 4.35, -9.12, 4.95, 0.53, 0.66, M.white, { r: 0.06 }); V(-9.62, 5.05, -9.12, 5.65, 0.53, 0.66, M.white, { r: 0.06 });
@@ -767,7 +771,9 @@ export function buildWorld(scene, mobile = false) {
   });
   piece('ClassicNightstand_01', [-9.98, 5.97, -9.48, 6.53, 0, 0.6], Math.PI / 2, () => { B(-9.98, 6.0, -9.5, 6.5, 0, 0.6, M.woodLight); });   // ナイトテーブル
   cyl(-9.74, 6.25, 0.07, 0.6, 0.66, M.steelDark); cyl(-9.74, 6.25, 0.012, 0.66, 0.85, M.steelDark); cyl(-9.74, 6.25, 0.12, 0.82, 1.0, M.lamp, 0.08, false);
-  B(-5.5, 6.4, -3.5, 6.98, 0, 2.05, std(0xffffff, { map: doorsTex('#d9c7a6', '#a08a63', 3), roughness: 0.6 }));   // 洋服ダンス
+  piece('bedroom-wardrobe', [-5.5, 6.38, -3.5, 6.98, 0, 2.05], Math.PI / 2, () => {      // 洋服ダンス
+    fitDoors(B(-5.5, 6.4, -3.5, 6.98, 0, 2.05, shaker(std, '#cbbd9f', 3)), 3);
+  });
   piece('drawer_cabinet', [-2.7, 3.9, -2.12, 5.3, 0, 1.9], -Math.PI / 2, () => { B(-2.7, 3.9, -2.12, 5.3, 0, 1.9, std(0xffffff, { map: doorsTex('#d9c7a6', '#a08a63', 1), roughness: 0.6 })); });    // 引き出し棚
 
   // ── 書斎 ──
@@ -780,12 +786,16 @@ export function buildWorld(scene, mobile = false) {
   B(1.08, 5.52, 1.52, 5.57, 0.55, 1.0, M.black, { r: 0.02 });
   bookcase(4.69, 5.4, -1, 8);
   B(-1.75, 6.2, -1.15, 6.8, 0, 0.45, M.card); B(-1.68, 6.28, -1.25, 6.7, 0.45, 0.8, M.card); B(-1.05, 6.4, -0.55, 6.9, 0, 0.4, M.card);   // 段ボール
-  plane(-0.4, 4.0, 2.6, 5.9, 0.006, std(0xffffff, { map: rugTex('#4d6b52', '#d9cfb6', '#e9dcc0'), roughness: 1 }));
 
   // ── 洗面・物置 ──
   const washer = (z0) => {
-    B(9.2, z0, 9.97, z0 + 0.72, 0, 0.9, M.white, { r: 0.03 });
-    const d = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), M.glass); d.position.set(9.195, 0.48, z0 + 0.36); d.rotation.y = -Math.PI / 2; parent.add(d); props.washer ??= d;
+    piece('laundry-washer', [9.16, z0 + 0.02, 9.95, z0 + 0.7, 0, 0.9], Math.PI, () => {
+      B(9.2, z0, 9.97, z0 + 0.72, 0, 0.9, M.white, { r: 0.03 });
+      washerFront(parent, { M, V, std }, z0 + 0.36);
+      const window = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), M.glass); window.position.set(9.195, 0.46, z0 + 0.36); window.rotation.y = -Math.PI / 2; parent.add(window);
+    });
+    if (props.washer) return;
+    props.washer = laundrySpin(); props.washer.position.set(9.172, 0.445, z0 + 0.36); parent.add(props.washer);   // 運転中だけ見える洗濯物
   };
   washer(4.9); washer(5.7);
   piece('steel_frame_shelves_01', [[5.14, 4.2, 5.56, 5.0, 0, 1.8], [5.14, 5.0, 5.56, 5.8, 0, 1.8], [5.14, 5.8, 5.56, 6.6, 0, 1.8]], Math.PI / 2, () => {
@@ -798,7 +808,9 @@ export function buildWorld(scene, mobile = false) {
   });
   B(7, 6.3, 7.6, 6.9, 0, 0.5, M.wicker, { r: 0.04 });                               // 洗濯かご
   B(9.2, 3.3, 9.8, 3.9, 0, 0.45, M.card);
-  plane(7, 4.6, 8.4, 5.4, 0.006, std(0x7fa3b8, { roughness: 1 }));
+
+  dressRooms(scene, { M, V, std, plane, cyl, weaveN, windowDress, mobile });
+  shapeProps(props, std);
 
   // 接地の陰影（家具や壁のまわりの床をほんのり暗くする）
   {
@@ -864,7 +876,13 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
     bb.setFromObject(w, s.id.startsWith('lounge-')); bb.getSize(size);
     const [x0, z0, x1, z1, y0, y1] = s.box, sx = (x1 - x0) / size.x, sy = (y1 - y0) / size.y, sz = (z1 - z0) / size.z;
     w.scale.set(sx, sy, sz); w.position.set(x0 - bb.min.x * sx, y0 - bb.min.y * sy, z0 - bb.min.z * sz);
-    w.traverse((o) => { if (o.isMesh) o.castShadow = o.receiveShadow = true; });
+    w.traverse((o) => {
+      if (!o.isMesh) return;
+      o.castShadow = o.receiveShadow = true;
+      // 黒くつぶれていた革と古材を、写真として自然な明るさに戻す
+      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5], WoodenTable_01: [1.75, 1.55, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
+      if (lift && !o.material.userData.lifted) { o.material.color.setRGB(...lift); o.material.userData.lifted = true; }
+    });
     scene.add(w); if (s.fallback.parent) scene.remove(s.fallback);
   }
   // 人物の服地（デニム）

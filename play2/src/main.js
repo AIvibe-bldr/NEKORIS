@@ -1,12 +1,13 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=1';
-import { createRadar } from './radar.js?p=1';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=2';
+import { loadDaylight, applyDaylight } from './daylight.js?p=2';
+import { createRadar } from './radar.js?p=2';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { createMischief, icon, NEST } from './mischief.js?p=1';
-import { STATIONS, nextStation } from './routine.js?p=1';
+import { createMischief, icon, NEST } from './mischief.js?p=2';
+import { STATIONS, nextStation } from './routine.js?p=2';
 import { RoomEnvironment } from '../../play/vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=1';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=1';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=2';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=2';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -17,29 +18,31 @@ const rand = (a, b) => a + Math.random() * (b - a);
 // ───────────── 描画 ─────────────
 const canvas = $('c');
 const coarse = isTouch || lite;
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !coarse, powerPreference: coarse ? 'default' : 'high-performance' });
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: coarse ? 'default' : 'high-performance' });
 let pixelRatio = Math.min(window.devicePixelRatio || 1, coarse ? 1.2 : 2);
 renderer.setPixelRatio(pixelRatio);
 renderer.shadowMap.enabled = !lite; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.0;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.14;
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x8fc0f0);
 if (!lite) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const room = new RoomEnvironment();
   scene.environment = pmrem.fromScene(room, 0.04, 0.1, 100, { size: coarse ? 64 : 256 }).texture;
-  scene.environmentIntensity = 0.38;
+  scene.environmentIntensity = .18;
   room.dispose();
   pmrem.dispose();
 }
+let catView = false, gait = 0, motion = 0, rush = 0;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
 
-scene.add(new THREE.HemisphereLight(0xe1ecff, 0xbd9173, lite ? 1.1 : coarse ? 0.46 : 0.34));
-// 太陽は南西の空にあり、窓から室内に差し込む
-const sun = new THREE.DirectionalLight(0xffe7c4, 4.7);
-sun.position.set(-11, 10.5, 13); sun.castShadow = true;
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0xd9c5ae, lite ? 1.32 : .67));
+// 窓からの直射光。ベイク時の光線と同じ向きに合わせる。
+const sun = new THREE.DirectionalLight(0xffe1bc, 4.65);
+sun.position.set(10.6, 7, -20); sun.castShadow = true;
 sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
-Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 2, far: 46 });
-sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.016;
+Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 6.5, bottom: -6.5, near: 2, far: 46 });
+sun.shadow.bias = -.0003; sun.shadow.normalBias = .024;
 scene.add(sun, sun.target);
 
 const { lights } = buildWorld(scene, coarse);
@@ -60,7 +63,7 @@ function resize() {
   document.body.classList.toggle('compact', VH < 470);
   renderer.setSize(VW, VH, false);
   camera.aspect = VW / VH;
-  camera.fov = VW < VH ? 74 : 61;
+  camera.fov = viewFov();
   camera.updateProjectionMatrix();
 }
 const pt = (e) => ({ x: e.clientX, y: e.clientY });
@@ -146,6 +149,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (game.state === 'pause' || e.target instanceof HTMLButtonElement) return;
+  if (e.code === 'KeyV' && !e.repeat) toggleView();
   if (e.code === 'KeyR' && !e.repeat) centerView();
   if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   if (e.code === 'Space' && !e.repeat) input.jumpBuf = 0.15;
@@ -155,7 +159,29 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 window.addEventListener('blur', pause);
 
-const HOME_PITCH = .43;
+const HOME_PITCH = .365;
+const neutralPitch = () => catView ? .08 : HOME_PITCH;
+function viewFov() {
+  if (!catView) return (VW < VH ? 66 : 50) + rush * 5;
+  return (VW < VH ? 86 : 70) + motion * 3;
+}
+function toggleView() {
+  if (game.state !== 'play' || radar.open) return;
+  catView = !catView;
+  centering = null;
+  camPitch = neutralPitch();
+  motion = gait = 0;
+  cat.model.group.visible = catBlob.visible = !catView;
+  camera.fov = viewFov();
+  camera.near = catView ? .022 : .05;
+  camera.updateProjectionMatrix();
+  distance.disabled = catView;
+  $('catView').setAttribute('aria-pressed', String(catView));
+  $('catView').title = catView ? '後方視点に戻す（V）' : '猫目線に切り替える（V）';
+  $('catView').blur();
+  showMsg(catView ? '猫目線' : '後方視点', .8);
+}
+$('catView').onclick = toggleView;
 let camYaw = Math.PI / 2, camPitch = HOME_PITCH, camDist = 1.7, centering = null;
 const sensitivity = $('sensitivity'), distance = $('distance');
 for (const slider of [sensitivity, distance]) {
@@ -184,10 +210,10 @@ function rotateView(dx, dy, touch) {
   const horizontal = touch ? Math.PI / THREE.MathUtils.clamp(VW * .365, 190, 365) : .0058;
   const vertical = touch ? 1.45 / THREE.MathUtils.clamp(VH * .69, 190, 360) : .0045;
   camYaw -= dx * horizontal * gain;
-  camPitch = THREE.MathUtils.clamp(camPitch + dy * vertical * gain, -.29, 1.34);
+  camPitch = THREE.MathUtils.clamp(camPitch + dy * vertical * gain, catView ? -1.18 : -.29, 1.34);
 }
 canvas.addEventListener('wheel', e => {
-  if (game.state !== 'play' || e.ctrlKey || !e.deltaY) return;
+  if (game.state !== 'play' || catView || e.ctrlKey || !e.deltaY) return;
   e.preventDefault();
   distance.valueAsNumber += Math.sign(e.deltaY) * 5;
   distance.oninput();
@@ -326,7 +352,7 @@ function clearActors() {
 function resetCat() {
   Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true, dashing: false, coyote: 0 });
   syncCatPose(0);
-  camYaw = cat.yaw; camPitch = HOME_PITCH; camDist = 1.7; centering = null;
+  camYaw = cat.yaw; camPitch = neutralPitch(); motion = gait = 0; camDist = 1.7; centering = null;
 }
 function startLevel(n) {
   clearInput(); clearActors(); resetCat(); cat.inv = 2;
@@ -349,7 +375,7 @@ function startLevel(n) {
   }
   const manStart = [{ x: 5, z: -1.5 }, { x: -6, z: 5 }, { x: 1.5, z: 5 }];
   for (let i = 0; i < np; i++) {
-    const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.32); model.group.add(alert);
+    const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.22); model.group.add(alert);
     const bl = makeBlob(0.42, 0.4); bl.position.y = 0.011; model.group.add(bl);
     // 人の走りはネコの普段の足より速い。ダッシュか、登るか、隠れるかで逃げ切る
     const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
@@ -357,6 +383,7 @@ function startLevel(n) {
     scene.add(model.group);
   }
   game.vac = { x: 0, z: 2, dir: 0.4, mesh: buildVacuum(), turn: 0 }; { const bl = makeBlob(0.26, 0.45); bl.position.y = 0.011; game.vac.mesh.add(bl); } scene.add(game.vac.mesh);
+  applyDaylight(scene);
   game.state = 'play'; document.body.classList.add('playing'); $('overlay').classList.add('hide');
   showMsg(`ネズミを ${nm} 匹、寝床まで運ぼう！`, 3);
 }
@@ -367,9 +394,9 @@ function showMsg(t, dur = 1.6) { const m = $('msg'); m.textContent = t; m.classL
 const hudCache = {};
 function setText(id, t) { if (hudCache[id] !== t) { hudCache[id] = t; $(id).textContent = t; } }
 function updateHud(dt) {
-  setText('sLives', '♥ ' + game.lives); setText('sMice', `🏠 ${game.home} / ${game.total}`);
+  setText('sLives', '♥ ' + game.lives); setText('sMice', `寝床 ${game.home} / ${game.total}`);
   const n = cat.carry.length;
-  setText('carry', n ? `🐭 × ${n}　${n >= MAX_CARRY ? '口がいっぱい' : '寝床で +' + haul(n)}` : '');
+  setText('carry', n ? `${n}匹くわえている　${n >= MAX_CARRY ? '口がいっぱい' : '寝床で +' + haul(n)}` : '');
   $('carry').hidden = !n;
   if (game.combo > 1) setText('combo', `×${game.combo}`);
   $('combo').classList.toggle('on', game.combo > 1);
@@ -381,16 +408,31 @@ function updateHud(dt) {
   if (prop !== hudCache.prop) {
     if (!prop) $('bAct').release();
     hudCache.prop = prop; $('act').hidden = $('bAct').hidden = !prop;
-    if (prop) { $('act').innerHTML = `<kbd>F</kbd>${prop.icon} ${prop.name}`; $('actIcon').textContent = prop.icon; $('actText').textContent = prop.name; }
+    if (prop) { $('act').innerHTML = `<kbd>F</kbd>${prop.name}`; $('actText').textContent = prop.name; }
   }
   setText('sScore', `スコア ${game.score}`); setText('sLvl', `ステージ ${game.level}`);
   $('stam').firstElementChild.style.transform = `scaleX(${cat.stamina.toFixed(3)})`;
   $('stam').classList.toggle('tired', cat.tired);
+  $('stam').classList.toggle('full', cat.stamina > .995);
   if (isTouch) {
     $('bDash').style.setProperty('--energy', Math.round(cat.stamina * 360) + 'deg');
     $('bDash').classList.toggle('tired', cat.tired);
   }
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('on'); }
+}
+// 追っ手・疑っている相手の方向を、画面中央を囲む弧で示す（画面の上が正面）
+$('threat').innerHTML = '<svg viewBox="0 0 100 100"><path d="M37 3.8A48 48 0 0 1 63 3.8"/></svg>'.repeat(5);
+const arcs = [...$('threat').children];
+function updateThreat() {
+  let n = 0;
+  if (game.state === 'play') for (const a of [...game.dogs, ...game.people]) {
+    const chase = a.state === 'chase'; if (!chase && a.sus < .15 || n >= arcs.length) continue;
+    const dx = a.x - cat.x, dz = a.z - cat.z, s = Math.sin(camYaw), c = Math.cos(camYaw), el = arcs[n++];
+    el.style.transform = `rotate(${Math.atan2(dz * s - dx * c, dx * s + dz * c).toFixed(3)}rad)`;
+    el.style.opacity = (chase ? THREE.MathUtils.clamp(1.25 - Math.hypot(dx, dz) / 9, .35, 1) : .25 + .5 * a.sus).toFixed(2);
+    el.classList.toggle('chase', chase);
+  }
+  for (; n < arcs.length; n++) arcs[n].style.opacity = 0;
 }
 const radar = createRadar(boxes, game, cat, clearInput, NEST);
 
@@ -428,6 +470,21 @@ function updateCat(dt) {
   syncCatPose(dt);
 }
 
+// 顔を向ける相手。追っ手を優先し、次にいちばん近い見えているネズミ
+function interest() {
+  let best = null, score = Infinity;
+  const weigh = (a, height, range, weight) => {
+    const dx = a.x - cat.x, dz = a.z - cat.z, dist = Math.hypot(dx, dz), yaw = angDiff(Math.atan2(dx, dz), cat.yaw);
+    if (dist > range || dist < .2 || Math.abs(yaw) > 1.9 || dist * weight > score || !los(cat.x, cat.z, a.x, a.z)) return;
+    score = dist * weight;
+    best = { yaw: THREE.MathUtils.clamp(yaw, -1.05, 1.05), pitch: THREE.MathUtils.clamp(-Math.atan2(height - cat.y - .29, dist), -.42, .4) };
+  };
+  for (const a of game.dogs) weigh(a, .55, a.state === 'chase' ? 6 : 3.5, a.state === 'chase' ? .3 : 1);
+  for (const a of game.people) weigh(a, 1.5, a.state === 'chase' ? 6 : 3, a.state === 'chase' ? .3 : 1.2);
+  if (!cat.carry.length) for (const a of game.mice) weigh(a, .05, 4, .8);
+  return best;
+}
+
 // リスポーンしたフレームにも、猫・足元の影・カメラで同じ位置を使う。
 function syncCatPose(dt) {
   const c = cat;
@@ -435,20 +492,49 @@ function syncCatPose(dt) {
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
   const gy = groundAt(c.x, c.z, 0.06, c.y);
   catBlob.position.set(c.x, gy + 0.012, c.z); catBlob.rotation.z = c.yaw; catBlob.material.opacity = 0.45 * Math.max(0.25, 1 - (c.y - gy) * 0.8);
-  c.model.update(dt, hs, { run: hs > 4.2, air: !c.onGround, vy: c.vy });
+  const turn = dt ? angDiff(c.yaw, c.lastYaw ?? c.yaw) / dt : 0; c.lastYaw = c.yaw;
+  c.model.update(dt, hs, { look: interest(), turn, run: hs > 4.2, air: !c.onGround, vy: c.vy, effort: 1 - c.stamina, alert: c.stun > 0 || [...game.dogs, ...game.people].some(a => a.state === 'chase') });
   holdMice(dt);
 }
 
+// The eye stays inside the cat's collision volume. Integrate gait by distance
+// travelled and keep the horizon level even when the animated skeleton turns.
+function updateEyes(dt) {
+  const speed = Math.hypot(cat.vx, cat.vz);
+  const strength = reducedMotion.matches || !cat.onGround ? 0 : Math.min(1, speed / 5.8);
+  motion += (strength - motion) * (1 - Math.exp(-9 * dt));
+  gait = (gait + dt * speed * 5.6) % TAU;
+  const eye = Math.min(cat.y + .287 + .009 * motion * Math.sin(gait),
+    ceilingAt(cat.x, cat.z, .1, cat.y + CAT_H) - .055);
+  const sin = Math.sin(camYaw), cos = Math.cos(camYaw);
+  const ahead = .135 * cameraFraction(cat.x, eye, cat.z, .135 * sin, 0, .135 * cos);
+  _pr.x = cat.x + ahead * sin; _pr.z = cat.z + ahead * cos;
+  keepInside(_pr, .12);
+  camera.position.set(_pr.x, eye, _pr.z);
+  const pitch = camPitch + .004 * motion * Math.sin(gait - .45);
+  camera.lookAt(_pr.x + sin * Math.cos(pitch), eye - Math.sin(pitch), _pr.z + cos * Math.cos(pitch));
+  const fov = viewFov();
+  if (Math.abs(camera.fov - fov) > .02) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+}
 function updateCamera(dt, title) {
   if (title) camYaw += dt * .12;
   else if (centering !== null) {
     const k = 1 - Math.exp(-18 * dt);
     camYaw = lerpAngle(camYaw, centering, k);
-    camPitch += (HOME_PITCH - camPitch) * k;
-    if (Math.abs(angDiff(centering, camYaw)) + Math.abs(HOME_PITCH - camPitch) < .002) {
-      camYaw = centering; camPitch = HOME_PITCH; centering = null;
+    camPitch += (neutralPitch() - camPitch) * k;
+    if (Math.abs(angDiff(centering, camYaw)) + Math.abs(neutralPitch() - camPitch) < .002) {
+      camYaw = centering; camPitch = neutralPitch(); centering = null;
     }
   }
+
+  if (catView) return updateEyes(dt);
+  // 全力で走る間だけ、わずかに画角を広げる
+  const fast = reducedMotion.matches || title ? 0 : THREE.MathUtils.smoothstep(Math.hypot(cat.vx, cat.vz), 3.6, 5.6);
+  rush += (fast - rush) * (1 - Math.exp(-4 * dt));
+  if (Math.abs(camera.fov - viewFov()) > .02) { camera.fov = viewFov(); camera.updateProjectionMatrix(); }
 
   // Keep the chosen bearing independent of the cat and of collision response.
   // First cap the desired boom at floor/ceiling height, then test the entire
@@ -897,7 +983,7 @@ function bite(i) {
   const m = game.mice.splice(i, 1)[0]; m.blob.visible = false; cat.carry.push(m);
   game.caught++; m.squeal = 2.5; sfx.squeak();
   const n = cat.carry.length;
-  showMsg(n === 1 ? 'くわえた！ 🏠 の寝床まで運ぼう' : `${n}匹くわえた！ 運べば +${haul(n)}`, 1.8);
+  showMsg(n === 1 ? 'くわえた！ 寝床まで運ぼう' : `${n}匹くわえた！ 運べば +${haul(n)}`, 1.8);
   game.comboT = Math.max(game.comboT, 11);
 }
 function carrying(dt) {
@@ -957,7 +1043,7 @@ function loseLife(who) {
     return;
   }
   const lost = dropAll(); game.combo = 1; game.comboT = 0; game.slow = 0;
-  showMsg(`${who}につかまった！${lost ? ` ネズミ${lost}匹に逃げられた…` : ''}　のこり ❤️${game.lives}`, 2.2);
+  showMsg(`${who}につかまった！${lost ? ` ネズミ${lost}匹に逃げられた…` : ''}　のこり ${game.lives}`, 2.2);
   resetCat(); cat.inv = 3;
   for (const d of game.dogs) { d.state = 'patrol'; d.sus = 0; d.close = 0; d.ignore = 4; d.path = null; d.wait = 0.5; mark(d); }
   for (const p of game.people) { p.sus = 0; p.cool = 4; if (p.state === 'chase' || p.state === 'investigate') backToLife(p, 4); }
@@ -995,13 +1081,13 @@ function step(dt) {
     const tb = Math.max(0, Math.round(300 - game.time * 2)), lb = game.lives * 50;
     game.score += tb + lb; game.lives = Math.min(5, game.lives + 1); game.state = 'clear'; sfx.clear();
     const t = game.tally, row = (a, b) => `<tr><td>${a}</td><td>${b}</td></tr>`;
-    panel(`ステージ ${game.level} クリア！`, `<table class="result">${row('🐭 運んだネズミ', t.mice + ' 匹')}${row('📦 いちどに運んだ最高', t.big + ' 匹')}${row('🏺 いたずら', t.prank + ' 回')}${row('💨 ギリギリ回避', t.miss + ' 回')}${row('⏱️ タイム ' + Math.round(game.time) + ' 秒', '+' + tb)}${row('♥ のこりライフ', '+' + lb)}${row('スコア', game.score)}</table><p>ライフが1つ回復（♥ ${game.lives}）</p>`, '次のステージへ');
+    panel(`ステージ ${game.level} クリア！`, `<table class="result">${row('運んだネズミ', t.mice + ' 匹')}${row('いちどに運んだ最高', t.big + ' 匹')}${row('いたずら', t.prank + ' 回')}${row('ギリギリ回避', t.miss + ' 回')}${row('タイム ' + Math.round(game.time) + ' 秒', '+' + tb)}${row('♥ のこりライフ', '+' + lb)}${row('スコア', game.score)}</table><p>ライフが1つ回復（♥ ${game.lives}）</p>`, '次のステージへ');
   }
 }
 
 let ratProto = null;
 export async function prepare(progress) {
-  const assets = await loadAssets(scene, progress, coarse, lite);
+  const [assets] = await Promise.all([loadAssets(scene, progress, coarse, lite), loadDaylight()]);
   ratProto = assets.rat;
   setCloth(assets.cloth);
   setCharacterModels(assets.chars);
@@ -1045,7 +1131,7 @@ function frame(now) {
       model.setDistance?.(distance, coarse, furShown);
     }
   }
-  updateHud(dt); radar.draw();
+  updateHud(dt); updateThreat(); radar.draw();
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
