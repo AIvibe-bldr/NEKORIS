@@ -1,8 +1,10 @@
 // One north-up floor plan for the HUD and the paused, full-size map.
 // Coordinates in the drawing routines are in a 400 x 280 reference frame.
+import { pawMark } from './mischief.js?p=2';
+
 const W = 400, H = 280, scale = 17.6;
 const X = x => W / 2 + x * scale, Z = z => H / 2 + z * scale;
-const ink = '#101930', gold = '#ffce43', red = '#ff5364';
+const ink = '#17130f', gold = '#e6b566', red = '#e0604f';
 const circle = (g, x, y, r) => {
   g.beginPath();
   g.arc(x, y, r, 0, 2 * Math.PI);
@@ -17,11 +19,11 @@ function floorPlan(boxes, ratio) {
   g.scale(ratio, ratio);
   g.fillStyle = ink;
   g.fillRect(0, 0, W, H);
-  g.fillStyle = '#243653';
+  g.fillStyle = '#2b251f';
   g.fillRect(X(-10), Z(-7), 20 * scale, 14 * scale);
   // Omit small props and table legs. Thin walls still need to read at phone size.
   for (const wall of [false, true]) {
-    g.fillStyle = wall ? '#aec9dd' : '#455979';
+    g.fillStyle = wall ? '#cbbda7' : '#4d4338';
     for (const b of boxes) {
       const w = b.x1 - b.x0, h = b.z1 - b.z0;
       if (!!b.sight !== wall || b.y0 > 1 || (!wall && w * h < .19)) continue;
@@ -29,7 +31,7 @@ function floorPlan(boxes, ratio) {
       g.fillRect(X((b.x0 + b.x1) / 2) - dx / 2, Z((b.z0 + b.z1) / 2) - dz / 2, dx, dz);
     }
   }
-  g.strokeStyle = '#b8cfde';
+  g.strokeStyle = '#cbbda7';
   g.lineWidth = 3.8;
   g.strokeRect(X(-10), Z(-7), 20 * scale, 14 * scale);
   return layer;
@@ -59,16 +61,18 @@ function marker(g, kind, x, y, size, yaw = 0, chasing = false) {
     circle(g, 0, 1, 9);
     g.fillStyle = ink;
     for (const side of [-1, 1]) circle(g, 3.8 * side, 1, 1.65);
+  } else if (kind === 'nest') {
+    g.fillStyle = gold; pawMark(g, 0, 0, 13);
   } else if (kind === 'vac') {
     g.fillStyle = ink; circle(g, 0, 0, 8);
     g.beginPath(); g.arc(0, 0, 5, 0, 2 * Math.PI);
     g.lineWidth = 3; g.strokeStyle = '#bac3d7'; g.stroke();
   } else {
     if (chasing) {
-      g.fillStyle = '#ff475b66'; circle(g, 0, 0, 17);
+      g.fillStyle = '#e0604f66'; circle(g, 0, 0, 17);
       g.strokeStyle = '#ffefdf';
     }
-    g.fillStyle = chasing ? red : kind === 'dog' ? '#ff8556' : '#60baff';
+    g.fillStyle = chasing ? red : kind === 'dog' ? '#d98b5f' : '#8fb3c9';
     if (kind === 'dog') g.rotate(Math.PI / 4);
     g.beginPath(); g.rect(-8.5, -8.5, 17, 17); g.fill(); g.stroke();
   }
@@ -83,7 +87,7 @@ function draw(g, plan, game, cat, large, nest, now = performance.now()) {
   g.translate(cx, cy);
   g.rotate(-cat.yaw);
   const beam = g.createRadialGradient(0, 0, 7, 0, 0, 62);
-  beam.addColorStop(0, '#ffce43bb'); beam.addColorStop(1, '#ffce4300');
+  beam.addColorStop(0, '#e6b566bb'); beam.addColorStop(1, '#e6b56600');
   g.fillStyle = beam;
   g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, 62, .94, 2.20); g.fill();
   g.restore();
@@ -92,7 +96,7 @@ function draw(g, plan, game, cat, large, nest, now = performance.now()) {
   const pulse = cat.carry.length ? .5 + .5 * Math.sin(now / 130) : 0;
   g.fillStyle = `rgba(255,206,67,${.28 + .45 * pulse})`; circle(g, X(nest.x), Z(nest.z), 15 + 5 * pulse);
   g.strokeStyle = gold; g.lineWidth = 3; g.stroke();
-  g.fillStyle = '#fffdf2'; g.font = '900 17px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🏠', X(nest.x), Z(nest.z) + 1);
+  g.fillStyle = '#fffdf2'; pawMark(g, X(nest.x), Z(nest.z), 10);
   // 物音の輪
   for (const n of game.noises) {
     g.strokeStyle = `rgba(255,255,255,${.8 * (1 - n.t / 1.4)})`; g.lineWidth = 2.5;
@@ -139,7 +143,7 @@ function draw(g, plan, game, cat, large, nest, now = performance.now()) {
     if (Math.hypot(m.x - m.originX, m.y - m.originY) > m.radius) {
       g.beginPath(); g.moveTo(m.originX, m.originY); g.lineTo(m.x, m.y); g.stroke();
     }
-    if (m.wary && !m.chasing) { g.fillStyle = '#ffce4388'; circle(g, m.x, m.y, 17 * size); }
+    if (m.wary && !m.chasing) { g.fillStyle = '#e6b56688'; circle(g, m.x, m.y, 17 * size); }
     marker(g, m.kind, m.x, m.y, size, 0, m.chasing);
   }
   marker(g, 'cat', cx, cy, size, cat.yaw);
@@ -163,7 +167,7 @@ export function createRadar(boxes, game, cat, clearInput, nest) {
   const big = dialog.querySelector('canvas').getContext('2d');
   big.scale(2.5, 2.5);
   let bigPlan;
-  for (const [kind, label] of [['cat','自分'], ['mouse','ネズミ（鳴いたとき）'], ['dog','イヌ'], ['person','人'], ['vac','掃除機'], ['chase','追跡中']]) {
+  for (const [kind, label] of [['cat','自分'], ['nest','寝床'], ['mouse','ネズミ（鳴いたとき）'], ['dog','イヌ'], ['person','人'], ['vac','掃除機'], ['chase','追跡中']]) {
     const row = document.createElement('li');
     const icon = document.createElement('canvas');
     icon.width = icon.height = 48;

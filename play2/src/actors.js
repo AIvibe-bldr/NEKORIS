@@ -1,7 +1,8 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers } from './detail.js?p=1';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=2';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { rng } from './world.js?p=1';
+import { rng } from './world.js?p=2';
+import { isTouch, lite } from './device.js?p=2';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -456,7 +457,7 @@ function spawn(proto) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     o.castShadow = o.name !== 'Vibrissae';
-    o.receiveShadow = !!proto.arm || proto === protos.dog;
+    o.receiveShadow = true;
     o.frustumCulled = false;
   });
   const inner = new THREE.Group(); inner.scale.setScalar(proto.s); inner.position.copy(proto.off); inner.add(root);
@@ -493,17 +494,68 @@ function rig(m, top, map) {
   return B;
 }
 
+// この猫の四肢の骨はすべて Root の直下にあるので、座り姿勢を関節の位置（y, z）で直接決め、
+// 隣の関節へ向かう角度から回転を求める。
+function sitting(root) {
+  const all = [], byName = {};
+  root.traverse((o) => { if (o.isBone) { all.push(o); byName[o.name] = o; } });
+  const saved = all.map((bone) => ({ bone, p: bone.position.clone(), q: bone.quaternion.clone() }));
+  const tilt = -.66, pivotY = .205, pivotZ = .105, drop = -.004;
+  const swing = (y, z) => {                       // 肩を支点に、腰を床へ下ろす
+    const c = Math.cos(tilt), s = Math.sin(tilt), dy = y - pivotY, dz = z - pivotZ;
+    return [pivotY + dy * c - dz * s + drop, pivotZ + dy * s + dz * c];
+  };
+  const goals = [];
+  const set = (name, y, z, angle, x = 0) => { const bone = byName[name]; if (bone) goals.push({ bone, y, z, x, angle }); };
+  const heading = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const chain = (side, names, stood, sat, spread) => names.forEach((name, i) => {
+    const angle = i < names.length - 1 ? heading(sat[i], sat[i + 1]) - heading(stood[i], stood[i + 1]) : 0;
+    set(name, ...sat[i], Math.atan2(Math.sin(angle), Math.cos(angle)), side * spread[i]);
+  });
+  set('Torso', ...swing(.189, 0), tilt);
+  const tail = swing(.246, -.142);
+  set('TailBase', tail[0], tail[1], -1.15);
+  for (const [s, side] of [['L', 1], ['R', -1]]) {
+    const at = (n) => { const p = byName[n].position; return [p.y, p.z]; };
+    const rear = ['Upper', 'Lower', 'Ankle', 'Paw'].map((n) => `Rear${s}${n}`), fore = ['Upper', 'Lower', 'Ankle', 'Paw'].map((n) => `Fore${s}${n}`);
+    const hip = swing(.194, -.101);
+    chain(side, rear, rear.map(at), [hip, [hip[0] + .018, hip[1] + .074], [.026, hip[1] + .014], [.014, hip[1] + .068]], [.004, .014, .012, .012]);
+    const shoulder = swing(.202, .115);
+    chain(side, fore, fore.map(at), [shoulder, [.129, .083], [.049, .092], [.015, .1]], [0, -.004, -.012, -.014]);
+  }
+  const X = new THREE.Vector3(1, 0, 0), turn = new THREE.Quaternion();
+  return {
+    restore() { for (const { bone, p, q } of saved) { bone.position.copy(p); bone.quaternion.copy(q); } },
+    keep() { for (const { bone, p, q } of saved) { p.copy(bone.position); q.copy(bone.quaternion); } },
+    apply(w) {
+      for (const { bone, x, y, z, angle } of goals) {
+        bone.position.y += (y - bone.position.y) * w;
+        bone.position.z += (z - bone.position.z) * w;
+        bone.position.x += x * w;
+        bone.quaternion.slerp(turn.setFromAxisAngle(X, angle), w);
+      }
+    },
+    tilt,
+  };
+}
+
 export function makeCat() {
   if (!protos.cat) { const q = buildCat(); return { group: q.group, update: (dt, sp, o) => animateQuad(q, dt, sp, o) }; }
   const m = spawn(protos.cat), root = m.inner.children[0];
   const { walk, run, idle, leap } = m.acts;
   const B = rig(m, root, { neck: 'Neck', head: 'Head', ears: ['EarL', 'EarR'], tail: ['TailBase', 'TailMid', 'TailTip'] });
-  const bones = Object.values(B).flat();
   const coat = root.getObjectByName('Down');
   if (coat) { coat.castShadow = false; coat.visible = furOn; shells.push(coat); }
+  const skin = root.getObjectByName('Mikan');
+  if (skin && !lite) {
+    const pelt = furShells(skin, isTouch ? 7 : 16);
+    skin.parent.add(pelt); pelt.visible = furOn; shells.push(pelt);
+  }
+  const seat = sitting(root), chest = root.getObjectByName('Chest');
+  const paws = pawShadows(m.group, root, .53);
   walk.paused = run.paused = leap.paused = true;
   const walkPeriod = walk.getClip().duration, runPeriod = run.getClip().duration;
-  let time = 0, phase = 0, moving = 0, running = 0, air = 0;
+  let time = 0, phase = 0, moving = 0, running = 0, air = 0, still = 0, sit = 0, blink = 2, breath = 0, puff = 0;
   return { group: m.group, update(dt, speed, o = {}) {
     time += dt;
     const k = 1 - Math.exp(-14 * dt);
@@ -520,10 +572,28 @@ export function makeCat() {
     walk.setEffectiveWeight(moving * (1 - running) * onFoot);
     run.setEffectiveWeight(moving * running * onFoot);
     leap.setEffectiveWeight(air);
-    m.reset();
+    seat.restore();
     m.mixer.update(dt);
-    for (const bone of bones) bone.userData.rest.copy(bone.quaternion);
+    seat.keep();
     const rest = (1 - moving) * onFoot;
+    // しばらく立ち止まると腰を下ろす。動き出せばすぐ立つ
+    still = speed < .08 && !o.air && !o.alert ? still + dt : 0;
+    sit += ((still > 3.2 ? 1 : 0) - sit) * (1 - Math.exp(-(still > 3.2 ? 3.4 : 16) * dt));
+    if (sit > .002) {
+      seat.apply(sit);
+      twist(B.neck[0], root, 1, 0, 0, -seat.tilt * .62 * sit);
+      twist(B.head[0], root, 1, 0, 0, -seat.tilt * .42 * sit);
+    }
+    // 呼吸は走った直後ほど速い
+    puff += ((o.effort || 0) - puff) * (1 - Math.exp(-(o.effort > puff ? 2 : .35) * dt));
+    breath += dt * (2.1 + 9 * puff);
+    const swell = (.011 + .013 * puff) * Math.sin(breath);
+    chest?.scale.set(1 + swell, 1 + swell * .7, 1);
+    // 座ってくつろぐと、ゆっくり目を閉じる
+    blink -= dt;
+    const shut = .17 + .75 * sit;
+    if (blink < -shut) blink = 2.2 + 4 * Math.random();
+    catLid.value = blink < 0 ? Math.sin(-blink * Math.PI / shut) ** 2 : 0;
     twist(B.neck[0], root, 0, 1, 0, Math.sin(time * 1.12) * 0.28 * rest);
     twist(B.head[0], root, 1, 0, 0, Math.sin(time * 1.73) * 0.055 * rest);
     B.ears.forEach((ear, j) => {
@@ -531,18 +601,19 @@ export function makeCat() {
       twist(ear, root, 0, 1, 0, (j ? -1 : 1) * (0.17 * twitch + 0.16 * running));
     });
     B.tail.forEach((bone, j) => {
-      twist(bone, root, 0, 0, 1, Math.sin(time * 2.04 - j * 0.87) * (0.13 + j * 0.042));
+      twist(bone, root, 0, 0, 1, Math.sin(time * (2.04 - .9 * sit) - j * 0.87) * (0.13 + j * 0.042));
       twist(bone, root, 1, 0, 0, (j === 0 ? -0.58 * running * onFoot : 0) + 0.08 * Math.sin(time * 2.9 - j));
     });
     const pitch = Math.max(-0.45, Math.min(0.45, -(o.vy || 0) * 0.07)) * air;
     m.inner.rotation.x += (pitch - m.inner.rotation.x) * k;
+    paws.update(o.air);
   } };
 }
 // 足先を追う接地影。振り上げた足の影は小さくする。
-function pawShadows(group, root) {
+function pawShadows(group, root, scale = 1) {
   const feet = ['ForeLPaw', 'ForeRPaw', 'RearLPaw', 'RearRPaw']
     .map(name => root.getObjectByName(name)).filter(Boolean);
-  const stamp = makeBlob(0.095, 0.52);
+  const stamp = makeBlob(.099 * scale, .64);
   stamp.geometry.rotateX(-Math.PI / 2);
   const mesh = new THREE.InstancedMesh(stamp.geometry, stamp.material, feet.length);
   mesh.frustumCulled = false;
@@ -550,10 +621,12 @@ function pawShadows(group, root) {
   group.add(mesh);
   const pos = new THREE.Vector3(), transform = new THREE.Matrix4();
   return {
-    update() {
+    update(air) {
+      mesh.visible = !air;
+      if (air) return;
       feet.forEach((foot, i) => {
         group.worldToLocal(foot.getWorldPosition(pos));
-        const size = clamp01(1.27 - pos.y * 8);
+        const size = clamp01(1.32 - pos.y * 9 / scale);
         transform.makeScale(size * 0.8, 1, size);
         transform.setPosition(pos.x, 0.012, pos.z + 0.008);
         mesh.setMatrixAt(i, transform);

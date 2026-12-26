@@ -20,6 +20,8 @@ export async function loadDetails(gltf) {
   return gltf;
 }
 
+export const farOf = (geometry) => farGeometry.get(geometry);
+
 // Hysteresis prevents rapid changes at the distance threshold.
 export function detailControl(group, range) {
   const meshes = [], extras = [];
@@ -47,9 +49,10 @@ export function detailControl(group, range) {
 }
 
 // Work in the unposed mesh coordinate system so highlights stay on the correct material.
-function surface(mat, key, code, roughness, light = '') {
+function surface(mat, key, code, roughness, light = '', uniforms = {}) {
   mat.customProgramCacheKey = () => key;
   mat.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = 'varying vec3 vRest;\n' + shader.vertexShader.replace(
       '#include <begin_vertex>', '#include <begin_vertex>\nvRest = position;');
     shader.fragmentShader = 'varying vec3 vRest;\n' + shader.fragmentShader
@@ -161,6 +164,9 @@ export function mouseCoat(mesh, deform) {
   return fur;
 }
 
+// 猫のまぶた。0 で開き、1 で閉じる
+export const catLid = { value: 0 };
+
 // 目と鼻だけに濡れた光沢を付ける。座標はスキニング前のモデル固有の位置（m）。
 export function petSurface(scene, cat) {
   scene.traverse((node) => {
@@ -175,10 +181,85 @@ export function petSurface(scene, cat) {
       float eyeMask = front * (1. - smoothstep(.76,1.02,length(xy)));
       float sparkle = eyeMask * (1. - smoothstep(.064,.22,length(xy-vec2(-.21,.29))));
       float nose = smoothstep(${cat ? '.523,.532' : '.55,.57'}, p.z);
-      ${cat ? '' : `
+      ${cat ? `
+      // 上から下りるまぶた。閉じた線だけ暗く残す
+      float lidEdge = mix(1.25, -.55, uLid) + .28 * xy.x * xy.x;
+      float lid = eyeMask * smoothstep(-.09, .09, xy.y - lidEdge) * step(.001, uLid);
+      float crease = 1. - smoothstep(.05, .2, abs(xy.y - lidEdge));
+      diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.50,.215,.066), vec3(.045,.018,.01), crease), lid);
+      eyeMask *= 1. - lid; sparkle *= 1. - lid;` : `
       float iris = smoothstep(.39,.65,length(xy)) * (1. - smoothstep(.72,1.,length(xy)));
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.009,.005,.003) + vec3(.17,.067,.021)*iris, eyeMask*.8);`}
     `, 'roughnessFactor = mix(roughnessFactor, .26, max(eyeMask,nose*.82));',
-    'outgoingLight += vec3(.88,.91,.95)*sparkle + vec3(.018,.016,.014)*eyeMask*smoothstep(-.04,.33,xy.y);');
+    `
+      // Back-scattering at grazing angles softens the silhouette of the coat.
+      float fuzz = pow(1. - min(1.,abs(dot(normal, normalize(vViewPosition)))), 3.);
+      float fur = (1.-eyeMask)*(1.-nose);
+      outgoingLight += (.075 + .23 * outgoingLight) * sqrt(diffuseColor.rgb) * fur * fuzz;
+      outgoingLight += vec3(.88,.91,.95)*sparkle + vec3(.018,.016,.014)*eyeMask*smoothstep(-.04,.33,xy.y);
+    `, cat ? { uLid: catLid } : {});
+    if (cat) {
+      const prepare = node.material.onBeforeCompile;
+      node.material.onBeforeCompile = (shader) => {
+        prepare(shader);
+        shader.fragmentShader = 'uniform float uLid;\n' + shader.fragmentShader;
+      };
+    }
   });
+}
+
+// 短毛の厚み。元の形を外側へ少しずつ膨らませた層を重ね、毛の1本ずつを抜き出す。
+// 座標はスキニング前（m）なので、どの姿勢でも毛は体に付いて動く。
+export function furShells(skin, layers) {
+  const source = farOf(skin.geometry) || skin.geometry;
+  const geometry = new THREE.InstancedBufferGeometry();
+  geometry.index = source.index;
+  for (const name in source.attributes) geometry.setAttribute(name, source.attributes[name]);
+  geometry.instanceCount = layers;
+  const base = skin.material;
+  const material = new THREE.MeshStandardMaterial({ map: base.map, roughness: .95, alphaToCoverage: true });
+  material.customProgramCacheKey = () => 'cat-fur';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uLayers = { value: layers };
+    shader.vertexShader = `uniform float uLayers; varying vec3 vRoot; varying float vTip, vLen;
+` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vRoot = position; vTip = (float(gl_InstanceID) + 1.) / uLayers;
+      vec3 q = position;
+      float headZone = smoothstep(.13, .19, q.z) * smoothstep(.20, .245, q.y);
+      float muzzle = smoothstep(.195, .226, q.z) * smoothstep(.20, .23, q.y);
+      float ear = smoothstep(.318, .338, q.y) * smoothstep(.1, .15, q.z);
+      float leg = 1. - smoothstep(.055, .15, q.y);
+      float tail = smoothstep(-.135, -.165, q.z) * smoothstep(.2, .24, q.y);
+      vLen = mix(.0072, .0042, headZone);
+      vLen = mix(vLen, .0105, max(tail, smoothstep(.09,.14,q.z) * (1.-headZone) * smoothstep(.12,.17,q.y)));
+      vLen = mix(vLen, .0026, leg);
+      vLen *= (1. - .93 * muzzle) * (1. - .85 * ear);
+      // 毛は後ろと下へ寝る
+      vec3 lay = vec3(0., -.35, -.95) * (1. - .55 * tail);
+      transformed += (normalize(normal) + lay * vTip * 1.15) * vLen * vTip;`);
+    shader.fragmentShader = `varying vec3 vRoot; varying float vTip, vLen;
+      float hash3(vec3 p) { p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }
+` + shader.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      if (vLen < .0009) discard;
+      vec3 cell = vRoot * vec3(620., 620., 470.);
+      vec3 id = floor(cell), inCell = fract(cell) - .5;
+      float rnd = hash3(id + 91.), clump = hash3(floor(vRoot * vec3(170., 170., 105.)) + 17.);
+      float tall = .42 + .38 * rnd + .2 * clump;
+      float width = .74 * (1. - .8 * vTip / tall);
+      float gap = width - length(inCell);
+      float soft = max(fwidth(gap), .06);
+      float cover = vTip > tall ? 0. : smoothstep(-soft, soft, gap);
+      if (cover < .12) discard;
+      diffuseColor.a = cover;
+      diffuseColor.rgb *= mix(.66, 1.06, vTip) * (.90 + .10 * rnd + .10 * clump);`)
+      .replace('#include <opaque_fragment>', `
+      float rim = pow(1. - min(1., abs(dot(normal, normalize(vViewPosition)))), 2.5);
+      outgoingLight += outgoingLight * .55 * rim * vTip;
+      #include <opaque_fragment>`);
+  };
+  const fur = new THREE.SkinnedMesh(geometry, material);
+  fur.name = 'Pelt';
+  fur.bind(skin.skeleton, skin.bindMatrix);
+  fur.castShadow = false; fur.receiveShadow = true; fur.frustumCulled = false;
+  return fur;
 }

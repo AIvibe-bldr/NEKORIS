@@ -61,15 +61,16 @@
   #oBtn:disabled { filter: grayscale(.7); opacity: .75; }
   body.compact #panel { padding: 12px 18px; } body.compact #panel h1 { font-size: 24px; margin: 0; } body.compact #panel ul { font-size: 12px; line-height: 1.5; margin: 5px auto; max-width: 520px; } body.compact #panel p { margin: 3px 0; font-size: 12.5px; line-height: 1.5; } body.compact #oBtn { margin-top: 6px; padding: 10px 36px; font-size: 17px; } body.compact #panel #credit { margin-top: 6px; font-size: 9.5px; }
 </style>
-<link rel="stylesheet" href="src/ui.css?p=1">
-<link rel="stylesheet" href="src/radar.css?p=1">
-<link rel="stylesheet" href="src/play2.css?p=1">
+<link rel="stylesheet" href="src/ui.css?p=2">
+<link rel="stylesheet" href="src/radar.css?p=2">
+<link rel="stylesheet" href="src/play2.css?p=2">
+<link rel="stylesheet" href="src/look.css?p=2">
 </head>
 <body>
 <div id="app">
 <canvas id="c"></canvas>
 <div id="hud">
-  <div id="stats"><span id="sLives"></span><span id="sMice"></span><span id="sScore"></span><span id="sLvl"></span></div>
+  <div id="stats"><span id="sMice"></span><span id="sLives"></span></div>
   <div id="carry" aria-live="polite"></div>
   <div id="combo"></div>
   <div id="eye"><svg viewBox="0 0 32 20" aria-hidden="true"><path d="M2 10Q16-5 30 10 16 25 2 10Z"/><circle cx="16" cy="10" r="4.6"/></svg><i><b></b></i></div>
@@ -80,6 +81,9 @@
   <button id="centerView" type="button" aria-label="視点を猫の後ろに戻す" title="視点を猫の後ろに戻す（R）" aria-keyshortcuts="R">
     <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/><circle fill="currentColor" stroke="none" cx="12" cy="12" r="2.8"/></svg>
   </button>
+  <button id="catView" type="button" aria-label="猫目線" title="猫目線に切り替える（V）" aria-keyshortcuts="V" aria-pressed="false">
+    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M1.5 12Q6 4.8 12 4.8T22.5 12Q18 19.2 12 19.2T1.5 12Z"/><circle cx="12" cy="12" r="3.6"/></svg>
+  </button>
   <div id="stam"><i></i></div>
   <div id="msg"></div>
 </div>
@@ -87,13 +91,14 @@
 <div id="touch">
   <div id="stick"><i></i></div>
   <button class="tb" id="bDash"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="m6 4 8 8-8 8m11-16 8 8-8 8"/></svg>ダッシュ</button>
-  <button class="tb" id="bAct" hidden><b id="actIcon"></b><span id="actText"></span></button>
+  <button class="tb" id="bAct" hidden><svg aria-hidden="true" viewBox="0 0 32 28" class="paw"><path d="M16 13c4 0 8 5 8 8.500 0 3-3 3.800-5 3-2-.7-4-.7-6 0s-5 0-5-3C8 18 12 13 16 13Z"/><ellipse cx="6.500" cy="12" rx="2.600" ry="3.600"/><ellipse cx="12.300" cy="6" rx="2.700" ry="3.900"/><ellipse cx="19.700" cy="6" rx="2.700" ry="3.900"/><ellipse cx="25.500" cy="12" rx="2.600" ry="3.600"/></svg><span id="actText"></span></button>
   <button class="tb" id="bJump"><svg aria-hidden="true" viewBox="0 0 32 24"><path d="M16 20V4m-9 9 9-9 9 9"/></svg>ジャンプ</button>
 </div>
 <button id="pause" aria-label="一時停止"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
 <section id="pauseMenu" role="dialog" aria-modal="true" aria-labelledby="pauseTitle" hidden>
   <div>
     <h2 id="pauseTitle">ひとやすみ</h2>
+    <p id="record"><span id="sLvl"></span><span id="sScore"></span></p>
     <fieldset><legend>画質</legend>
       <button data-quality="eco">省電力</button>
       <button data-quality="auto">自動</button>
@@ -113,13 +118,7 @@
   </div>
 </section>
 <div id="overlay" class="home">
-  <div class="art" aria-hidden="true"><img src="../play/assets/mascot.png" alt=""></div><div id="panel">
-  <svg class="brand" viewBox="0 0 116 32" aria-hidden="true" fill="currentColor">
-    <path d="M49 19Q58 5 67 19C74 29 65 31 61 29Q58 28 55 29C48 32 43 26 49 19Z"/>
-    <ellipse cx="52" cy="7" rx="4" ry="5.6" transform="rotate(-12 52 7)"/><ellipse cx="64" cy="7" rx="4" ry="5.6" transform="rotate(12 64 7)"/>
-    <ellipse cx="43" cy="14" rx="3.6" ry="5" transform="rotate(-30 43 14)"/><ellipse cx="73" cy="14" rx="3.6" ry="5" transform="rotate(30 73 14)"/>
-    <path d="m7 12 22 4m-13 9 14-2m79-11-22 4m13 9-14-2" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
-  </svg>
+  <picture aria-hidden="true"><source media="(orientation:portrait)" srcset="assets/title-tall.jpg"><img class="hero" src="assets/title.jpg" alt=""></picture><div id="panel">
   <h1 id="oTitle" lang="en">Catch me <em>if you can</em></h1>
   <span id="beta">試作版</span>
   <div id="oBody"></div>
@@ -128,9 +127,9 @@
   <button id="guide" aria-controls="info" aria-expanded="false">あそびかた・クレジット</button>
   <section id="info" aria-label="あそびかた" hidden><button id="back">← もどる</button><div id="instructions"></div>
   <p id="installTip">ホーム画面に追加するには、iPhoneはSafariの共有、AndroidはChromeのメニューから「ホーム画面に追加」を選んでください。</p>
-  <p id="credit">試作版 1 ｜ 3Dモデル：ネコ・イヌ・人・リビング Tripo H3.5／歩行モーション <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
+  <p id="credit">試作版 2 ｜ 3Dモデル：ネコ・イヌ・人・リビング Tripo H3.5／歩行モーション <a href="https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2" target="_blank" rel="noopener" style="color:inherit">Iko Nia</a>（<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener" style="color:inherit">CC BY 4.0</a>、改変）、家具・ネズミ・背景 Poly Haven（CC0）</p></section>
 </div></div>
 </div>
-<script type="module" src="./src/title.js?p=1"></script>
+<script type="module" src="./src/title.js?p=2"></script>
 </body>
 </html>

@@ -90,18 +90,9 @@ function floorLight(g, width, height) {
     g.fillRect(-1, -1, 2, 2);
     g.restore();
   }
-  pool(-3, -5.93, 1.74, 2.65, 0.3, '#fff4d7');
-  pool(-8.83, -1.4, 2.4, 1.48, 0.29, '#fff4d7');
-  pool(-4.3, -1.6, 1.4, 1.4, 0.21, '#ffca7a');
-  g.save();
-  g.translate(-3, -6.82);
-  g.transform(1, 0, 0.30, 1, 0, 0);
-  g.fillStyle = '#ffefd43f';
-  g.filter = 'blur(7px)';
-  for (const x of [-0.81, 0.055]) {
-    for (const z of [0.25, 1.48]) g.fillRect(x, z, 0.755, 1.06);
-  }
-  g.restore();
+  pool(-3, -5.93, 1.52, 2.1, 0.12, '#fff4d7');
+  pool(-8.83, -1.4, 2.4, 1.48, 0.12, '#d1e4ff');
+  pool(-4.3, -1.6, 1.4, 1.4, 0.11, '#ffca7a');
   for (const x of [-6.7, -6, -5.3]) {
     pool(x, -1.91, 0.92, 0.82, 0.59);
     pool(x, -6.72, 1.03, 0.55, 0.64);

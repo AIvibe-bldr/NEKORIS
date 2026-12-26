@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?p=1';
-import { loadDetails } from './detail.js?p=1';
+import { dressLounge } from './lounge.js?p=2';
+import { loadDetails } from './detail.js?p=2';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../../play/vendor/GLTFLoader.js';
@@ -401,7 +401,7 @@ export function indoorLighting(scene, fixtures, mobile) {
       key.position.set(current[0], WALL_H - .17, current[1]);
       key.target.position.set(current[0], 0, current[1]);
     }
-    key.intensity = Math.min(3.6, key.intensity + dt * 12);
+    key.intensity = Math.min(2.3, key.intensity + dt * 12);
   };
 }
 
@@ -490,6 +490,7 @@ export function buildWorld(scene, mobile = false) {
   const floorMat = (t, rough, ns) => std(0xffffff, { map: t, normalMap: normalFrom(t, 2.5), normalScale: new THREE.Vector2(ns, ns), roughness: rough });
   const woodF = floorMat(woodTex(10, 7), 0.5, 0.5), tileA = floorMat(tileTex(9.9, 7.9), 0.32, 0.8), tileB = floorMat(tileTex(4.9, 3.9), 0.32, 0.8);
   plane(-10, -7, 10, 7, 0, woodF); plane(0.1, -7, 10, 0.9, 0.003, tileA); plane(5.1, 3.1, 10, 7, 0.003, tileB);
+  woodF.userData.polishedFloor = true;
   photoTex(woodF, 'laminate_floor_02', 12, 8.4, true); photoTex(tileA, 'floor_tiles_06', 6.6, 5.27, true); photoTex(tileB, 'floor_tiles_06', 3.27, 2.6, true);
   photoTex(M.wall, 'painted_plaster_wall', 1, 1, false);
   V(-10.2, -7.2, 10.2, 7.2, WALL_H, WALL_H + 0.15, M.ceil);          // 天井（日光をさえぎる）
@@ -547,10 +548,10 @@ export function buildWorld(scene, mobile = false) {
     const mat = new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, toneMapped: false });
     const sky = new THREE.Mesh(new THREE.SphereGeometry(55, 48, 24), mat);
     sky.position.y = 1.6; sky.scale.x = -1; sky.rotation.y = 2.2; parent.add(sky);
-    texJobs.push({ url: 'assets/sky/suburban_garden.jpg', apply: (tx) => { tx.colorSpace = THREE.SRGBColorSpace; mat.map = tx; mat.color.setScalar(1.25); mat.needsUpdate = true; } });
+    texJobs.push({ url: 'assets/sky/suburban_garden.jpg', apply: (tx) => { tx.colorSpace = THREE.SRGBColorSpace; mat.map = tx; mat.color.setScalar(1.6); mat.needsUpdate = true; } });
   }
   // 窓からの空の明かり（補助光）
-  for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xd6e6ff, 5, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
+  for (const [x, z] of (mobile ? [[-8.7, -1.2], [8.7, -3.5]] : [[-8.7, -1.2], [8.7, -3.5], [-6, 5.9], [1.3, 5.9]])) { const pl = new THREE.PointLight(0xcaddff, 3.9, 7.5, 1.7); pl.position.set(x, 1.6, z); parent.add(pl); }
   // 通信に失敗した場合は手続き生成の絵とラグを残す。
   function decor(name, material) {
     texJobs.push({ url: `assets/textures/${name}.jpg`, apply(t) {
@@ -580,7 +581,7 @@ export function buildWorld(scene, mobile = false) {
   const lights = [[-5, -3], [5, -3], [-5, 2], [5, 2], [-6, 5], [1.5, 5], [7.5, 5]];
   for (const [x, z] of lights) cyl(x, z, 0.24, WALL_H - 0.06, WALL_H, M.lamp, 0.24, false);
   for (const [x, z, i] of [[-5, -3, 9], [5, -3, 9], [-6, 5, 6], [1.5, 5, 6]]) {
-    const pl = new THREE.PointLight(0xffdfb6, mobile ? i : i * 0.8, 9, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
+    const pl = new THREE.PointLight(0xffe4c6, i * (mobile ? .3 : .19), 9, 1.6); pl.position.set(x, 2.35, z); parent.add(pl);
   }
 
   // ── リビング ──
@@ -695,8 +696,8 @@ export function buildWorld(scene, mobile = false) {
     cyl(-4.3, -1.6, 0.16, 0, 0.03, M.steelDark); cyl(-4.3, -1.6, 0.015, 0.03, 1.5, M.steelDark);
     cyl(-4.3, -1.6, 0.2, 1.42, 1.72, M.lamp, 0.13, false); col(-4.36, -1.66, -4.24, -1.54, 0, 1.5);
   });
-  if (!mobile) {
-    const fl = new THREE.PointLight(0xffc98a, 3, 6, 1.8);
+  {
+    const fl = new THREE.PointLight(0xffbd75, 2.1, 5, 1.8);
     fl.position.set(-4.3, 1.3, -1.9);
     parent.add(fl);
   }
