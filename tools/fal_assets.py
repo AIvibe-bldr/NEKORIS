@@ -34,6 +34,12 @@ ITEMS = {
     "wardrobe": (9000, "Mid-century three-door wardrobe, 200 cm wide, 58 cm deep, 205 cm tall. Warm walnut veneer carcass, three tall "
                        "flat closed doors in light natural oak with fine visible grain, small round brass knobs, thin dark gaps "
                        "between the doors, short tapered walnut legs."),
+    "table": (8000, "Mid-century rectangular dining table, 220 cm long, 90 cm wide, 75 cm tall. Solid warm walnut top with softly "
+                    "rounded edges and clear natural grain, slim apron, four round tapered legs set at the corners, completely "
+                    "open underneath with no stretcher. Clean empty table top."),
+    "console": (9000, "Mid-century hallway console table, 150 cm wide, 50 cm deep, 86 cm tall. Warm walnut top and frame, two shallow "
+                      "drawers in light natural oak with small round brass knobs, four slim round tapered legs, open underneath. "
+                      "Clean empty top."),
 }
 
 

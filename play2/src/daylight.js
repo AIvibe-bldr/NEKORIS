@@ -8,7 +8,7 @@ let probes;
 
 export async function loadDaylight() {
   try {
-    const res = await fetch('assets/daylight.bin.gz?p=3');
+    const res = await fetch('assets/daylight.bin.gz?p=4');
     if (!res.ok) return;
     const raw = await res.arrayBuffer();
     const data = new Uint8Array(new Uint8Array(raw)[0] === 31
