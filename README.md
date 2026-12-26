@@ -29,7 +29,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 
 - `play2/src/routine.js` — 人がどこで何をするか（場所・姿勢・注意の強さ・順番）
 - `play2/src/mischief.js` — いたずらできる小物、破片、寝床
-- `play2/src/daylight.js` — `/play/` と同じ焼き込みの自然光（`play/assets/daylight.bin.gz` を読む）
+- `play2/src/daylight.js` — 焼き込みの自然光（`play2/assets/daylight.bin.gz`。家具や窓を変えたら `python tools/bake-daylight.py play2` で作り直す）
 - `play2/src/detail.js` の `furShells` — 猫の毛の厚み。層の数は `actors.js` の `makeCat` で PC 16・スマホ 7
 - `play2/src/actors.js` の `sitting` — 立ち止まると座る姿勢。呼吸・瞬きも `makeCat` にある
 - `play2/src/rooms.js` — リビング以外の部屋の造作（扉、ラグ、カーテン、水まわり、小物）。見た目だけで、当たり判定は `world.js` のまま
