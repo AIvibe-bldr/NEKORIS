@@ -25,6 +25,15 @@ ITEMS = {
     "washer": (12000, "Modern front-loading household washing machine, 60 cm wide and 85 cm tall. Matte white enamel cabinet with softly "
                       "rounded edges, large round door with brushed steel ring and dark tinted convex glass, small detergent "
                       "drawer at top left, one brushed steel dial, small blank black display, thin plinth at the bottom."),
+    "fridge": (10000, "Modern two-door household refrigerator, 90 cm wide, 78 cm deep, 185 cm tall. Bottom freezer drawer below a tall "
+                      "upper door. Warm off-white satin enamel with softly rounded edges, slim vertical brushed brass handles, "
+                      "fine dark door gaps, short dark plinth. Flat closed doors, plain blank front."),
+    "bed": (14000, "Mid-century double bed, 230 cm long, 176 cm wide, headboard 105 cm tall. Solid warm walnut frame on six slim "
+                   "tapered legs with an open 20 cm gap under the frame. Low curved walnut headboard, thick mattress, two plump "
+                   "cream linen pillows, softly rumpled oatmeal linen duvet, folded rust orange knitted throw across the foot."),
+    "wardrobe": (9000, "Mid-century three-door wardrobe, 200 cm wide, 58 cm deep, 205 cm tall. Warm walnut veneer carcass, three tall "
+                       "flat closed doors in light natural oak with fine visible grain, small round brass knobs, thin dark gaps "
+                       "between the doors, short tapered walnut legs."),
 }
 
 

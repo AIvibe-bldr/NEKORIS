@@ -713,8 +713,11 @@ export function buildWorld(scene, mobile = false) {
   B(-9.88, 0.1, -9.2, 0.78, 1.5, 1.56, M.carpet, { r: 0.02 });
 
   // ── キッチン・ダイニング ──
-  B(0.5, -6.98, 1.4, -6.2, 0, 1.85, M.metal, { r: 0.03 });                          // 冷蔵庫
-  V(1.3, -6.2, 1.33, -6.17, 0.9, 1.6, M.steelDark);
+  piece('kitchen-fridge', [0.5, -6.98, 1.4, -6.17, 0, 1.85], -Math.PI / 2, () => {     // 冷蔵庫
+    B(0.5, -6.98, 1.4, -6.2, 0, 1.85, M.white, { r: 0.03 });
+    V(0.5, -6.21, 1.4, -6.196, 0.68, 0.69, M.black);
+    V(0.6, -6.2, 0.625, -6.17, 0.85, 1.5, M.steelDark); V(0.6, -6.2, 1.3, -6.17, 0.58, 0.6, M.steelDark);
+  });
   const cabM = shaker(std, '#dcd6c8', 14);
   fitDoors(V(1.5, -6.98, 9.98, -6.32, 0, 0.86, cabM), 14); V(1.5, -6.98, 9.98, -6.28, 0.86, 0.9, M.stone); col(1.5, -6.98, 9.98, -6.28, 0, 0.9);
   fitDoors(B(1.5, -6.98, 9.98, -6.62, 1.5, 2.25, cabM), 14);
@@ -758,7 +761,7 @@ export function buildWorld(scene, mobile = false) {
   cyl(-9.93, 2.4, 0.02, 1.0, 1.04, M.metal);
 
   // ── 寝室 ──
-  piece('GothicBed_01', [-9.98, 4.12, -7.68, 5.88, 0, 1.7], Math.PI / 2, () => {
+  piece('bedroom-bed', [-9.98, 4.12, -7.68, 5.88, 0, 1.05], 0, () => {
   V(-9.75, 4.2, -7.7, 5.8, 0.2, 0.32, M.woodLight); V(-9.72, 4.23, -7.72, 5.77, 0.32, 0.55, M.linen, { r: 0.07 });   // ベッド
   V(-8.9, 4.19, -7.69, 5.81, 0.46, 0.6, M.duvet, { r: 0.06 });
   V(-9.62, 4.35, -9.12, 4.95, 0.53, 0.66, M.white, { r: 0.06 }); V(-9.62, 5.05, -9.12, 5.65, 0.53, 0.66, M.white, { r: 0.06 });
@@ -768,7 +771,9 @@ export function buildWorld(scene, mobile = false) {
   });
   piece('ClassicNightstand_01', [-9.98, 5.97, -9.48, 6.53, 0, 0.6], Math.PI / 2, () => { B(-9.98, 6.0, -9.5, 6.5, 0, 0.6, M.woodLight); });   // ナイトテーブル
   cyl(-9.74, 6.25, 0.07, 0.6, 0.66, M.steelDark); cyl(-9.74, 6.25, 0.012, 0.66, 0.85, M.steelDark); cyl(-9.74, 6.25, 0.12, 0.82, 1.0, M.lamp, 0.08, false);
-  fitDoors(B(-5.5, 6.4, -3.5, 6.98, 0, 2.05, shaker(std, '#cbbd9f', 3)), 3);   // 洋服ダンス
+  piece('bedroom-wardrobe', [-5.5, 6.38, -3.5, 6.98, 0, 2.05], Math.PI / 2, () => {      // 洋服ダンス
+    fitDoors(B(-5.5, 6.4, -3.5, 6.98, 0, 2.05, shaker(std, '#cbbd9f', 3)), 3);
+  });
   piece('drawer_cabinet', [-2.7, 3.9, -2.12, 5.3, 0, 1.9], -Math.PI / 2, () => { B(-2.7, 3.9, -2.12, 5.3, 0, 1.9, std(0xffffff, { map: doorsTex('#d9c7a6', '#a08a63', 1), roughness: 0.6 })); });    // 引き出し棚
 
   // ── 書斎 ──
@@ -875,7 +880,7 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = true;
       // 黒くつぶれていた革と古材を、写真として自然な明るさに戻す
-      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5], WoodenTable_01: [1.75, 1.55, 1.35], GothicBed_01: [1.9, 1.6, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
+      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5], WoodenTable_01: [1.75, 1.55, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
       if (lift && !o.material.userData.lifted) { o.material.color.setRGB(...lift); o.material.userData.lifted = true; }
     });
     scene.add(w); if (s.fallback.parent) scene.remove(s.fallback);

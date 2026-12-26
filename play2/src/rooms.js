@@ -112,7 +112,6 @@ export function dressRooms(scene, { M, V, std, plane, cyl, weaveN, windowDress, 
     bar(x, .67, -6.295, .012, .17, .014); bar(x, 1.62, -6.595, .012, .15, .014);
   }
   for (const [i, edge] of [[0, .9], [1, .1], [2, .1]]) { const x = 5 + (i + edge) * 2 / 3; bar(x, .64, -3.475, .012, .17, .014); bar(x, .64, -4.425, .012, .17, .014); }
-  for (const [i, edge] of [[0, .92], [1, .08], [2, .08]]) bar(-5.5 + (i + edge) * 2 / 3, 1.0, 6.378, .014, .26, .014);
   for (const z of [1.94, 2.06]) bar(9.478, .55, z, .014, .18, .014);
   const handles = new THREE.InstancedMesh(new THREE.BoxGeometry(), brass, bars.length);
   bars.forEach((m, i) => handles.setMatrixAt(i, m)); handles.castShadow = true; handles.frustumCulled = false; scene.add(handles);
@@ -129,8 +128,6 @@ export function dressRooms(scene, { M, V, std, plane, cyl, weaveN, windowDress, 
   V(1.5, -6.998, 9.98, -6.986, .9, 1.5, std(0xffffff, { map: splash, normalMap: joints, roughness: .24 }), { cast: false });
   const spout = new THREE.Mesh(new THREE.TorusGeometry(.085, .013, 10, 24, Math.PI), metal); spout.rotation.y = Math.PI / 2;
   add(spout, 6.45, 1.2, -6.775); cyl(6.45, -6.69, .013, 1.12, 1.2, metal); cyl(6.56, -6.84, .012, .9, .98, metal);
-  V(.5, -6.196, 1.4, -6.192, 1.13, 1.142, rubber);                                  // 冷蔵庫の扉の合わせ目
-  V(.6, -6.18, .625, -6.15, .55, 1.05, metal); V(.6, -6.18, .625, -6.15, 1.22, 1.6, metal);
   V(2.35, -6.93, 2.72, -6.9, .9, 1.2, M.woodLight, { r: .01 }).rotation.x = -.1;    // まな板
   lathe([[0, 0], [.085, 0], [.1, .03], [.095, .1], [.06, .15], [.02, .165], [0, .168]], metal, 4.2, .918, -6.72);   // やかん
   const grip = new THREE.Mesh(new THREE.TorusGeometry(.075, .009, 8, 20, Math.PI), rubber); add(grip, 4.2, 1.055, -6.72);

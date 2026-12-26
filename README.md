@@ -50,7 +50,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 | ネコ | [cat Walk](https://sketchfab.com/3d-models/fc6e597a81ce4dc291dcca6a9e6888ba) / Erina eka syaharani | CC BY 4.0 |
 | イヌ | [Dog from Lamps](https://sketchfab.com/3d-models/a43ed994cafc43ebae92dad0440c246b) / Flightyfelon | CC BY 4.0 |
 | 人 | [Man Woman Walk](https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2) / Iko Nia | CC BY 4.0 |
-| 試作版（`/play2/`）の食卓の椅子、洗濯機 | [fal.ai](https://fal.ai/) の Tripo H3.1 で生成（`tools/fal_assets.py`） | — |
+| 試作版（`/play2/`）の食卓の椅子、洗濯機、冷蔵庫、ベッド、洋服ダンス | [fal.ai](https://fal.ai/) の Tripo H3.1 で生成（`tools/fal_assets.py`） | — |
 | 家具・観葉植物・ネズミ、床と壁のテクスチャ、窓の外の全天球写真 | [Poly Haven](https://polyhaven.com/) | CC0 |
 
 ネコ・イヌ・人のモデルは Objaverse データセット経由で取得し、大きさ・質感・動きの区間を調整して使っています。
