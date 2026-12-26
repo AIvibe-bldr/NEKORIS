@@ -82,7 +82,7 @@ function wool(w, h, { ground, border, motif, seed = 5, px = 150 }) {
 
 export function dressRooms(scene, { M, V, std, plane, cyl, weaveN, windowDress, mobile }) {
   const metal = std(0xb9bcbd, { roughness: .34, metalness: .55 }), brass = std(0xb58a52, { roughness: .4, metalness: .55 });
-  const rubber = std(0x26262a, { roughness: .8 }), plastic = std(0xeceae4, { roughness: .4 });
+  const rubber = std(0x26262a, { roughness: .8 });
   const add = (mesh, x, y, z, shadow = true) => { mesh.position.set(x, y, z); mesh.castShadow = shadow; mesh.receiveShadow = true; scene.add(mesh); return mesh; };
   const lathe = (points, mat, x, y, z) => add(new THREE.Mesh(new THREE.LatheGeometry(points.map(([r, h]) => new THREE.Vector2(r, h)), 40), mat), x, y, z);
 
@@ -140,20 +140,38 @@ export function dressRooms(scene, { M, V, std, plane, cyl, weaveN, windowDress, 
   cyl(.55, .5, .186, .5, .53, rubber, .17);
   lathe([[.33, .02], [.44, .02], [.485, .07], [.47, .14], [.42, .165], [.365, .14], [.33, .09]], std(0x75675a, { roughness: 1, normalMap: weaveN }), 8.9, 0, .2);
 
-  // ── 洗濯機 ──
-  for (const z of [5.26, 6.06]) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(.215, .026, 14, 48), metal); ring.rotation.y = Math.PI / 2; add(ring, 9.19, .46, z);
-    V(9.186, z - .33, 9.2, z + .33, .745, .75, rubber, { cast: false });
-    V(9.188, z - .3, 9.2, z - .1, .775, .855, plastic, { r: .006 });
-    const dial = new THREE.Mesh(new THREE.CylinderGeometry(.032, .034, .026, 28), metal); dial.rotation.z = Math.PI / 2; add(dial, 9.185, .815, z + .04);
-    V(9.194, z + .13, 9.2, z + .29, .785, .845, M.black);
-    V(9.194, z - .33, 9.2, z + .33, .07, .075, rubber, { cast: false });
-  }
   // 段ボールの合わせ目
   const tape = std(0xc9ad7c, { roughness: .5 });
   for (const [x0, z0, x1, z1, y] of [[-1.75, 6.2, -1.15, 6.8, .45], [-1.68, 6.28, -1.25, 6.7, .8], [-1.05, 6.4, -.55, 6.9, .4], [9.2, 3.3, 9.8, 3.9, .45]]) {
     const c = (z0 + z1) / 2; V(x0 - .002, c - .028, x1 + .002, c + .028, y - .1, y + .002, tape, { cast: false });
   }
+}
+
+/** 洗濯機の簡易版の正面。3Dモデルを読み込めないときだけ見える */
+export function washerFront(parent, { M, V, std }, z) {
+  const metal = std(0xb9bcbd, { roughness: .34, metalness: .55 }), dark = std(0x26262a, { roughness: .8 });
+  const put = (geometry, x, y, at) => { const m = new THREE.Mesh(geometry, metal); m.position.set(x, y, at); m.castShadow = true; parent.add(m); return m; };
+  put(new THREE.TorusGeometry(.215, .026, 14, 48), 9.19, .46, z).rotation.y = Math.PI / 2;
+  put(new THREE.CylinderGeometry(.032, .034, .026, 28), 9.185, .815, z + .04).rotation.z = Math.PI / 2;
+  V(9.186, z - .33, 9.2, z + .33, .745, .75, dark, { cast: false });
+  V(9.194, z + .13, 9.2, z + .29, .785, .845, M.black);
+}
+
+/** 窓の中で回る洗濯物と泡。止まっている間は透明 */
+export function laundrySpin() {
+  const map = texture(canvas(256, 256, (g) => {
+    const R = random(9); g.translate(128, 128); g.beginPath(); g.arc(0, 0, 126, 0, 7); g.clip();
+    g.fillStyle = '#5d7480'; g.fillRect(-128, -128, 256, 256); g.filter = 'blur(3px)';
+    for (const [a, r, c] of [[.4, 70, '#d8d2c4'], [1.7, 62, '#a8574a'], [2.9, 74, '#e8e4da'], [4.2, 60, '#50688a'], [5.4, 72, '#c9ab6c']]) {
+      g.save(); g.rotate(a); g.fillStyle = c; g.beginPath(); g.ellipse(r, 0, 34, 58, .5, 0, 7); g.fill();
+      g.strokeStyle = '#0003'; g.lineWidth = 5; g.beginPath(); g.ellipse(r - 6, 4, 16, 46, .5, 0, 7); g.stroke(); g.restore();
+    }
+    g.filter = 'blur(1px)';
+    for (let i = 0; i < 90; i++) { const a = R() * 6.28, r = 60 + R() * 66; g.fillStyle = `rgba(245,250,252,${.2 + .45 * R()})`; g.beginPath(); g.arc(Math.cos(a) * r, Math.sin(a) * r, 2 + 7 * R(), 0, 7); g.fill(); }
+    g.filter = 'none'; const edge = g.createRadialGradient(0, 0, 60, 0, 0, 126); edge.addColorStop(0, '#0000'); edge.addColorStop(1, '#000a'); g.fillStyle = edge; g.fillRect(-128, -128, 256, 256);
+  }));
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(.165, 40), new THREE.MeshStandardMaterial({ map, transparent: true, opacity: 0, roughness: .3, depthWrite: false }));
+  disc.rotation.y = -Math.PI / 2; return disc;
 }
 
 /** 花瓶・つぼ・なべを、いたずらの仕組み（円柱の高さを読む）と互換のまま形だけ作り直す */

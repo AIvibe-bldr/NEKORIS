@@ -1,6 +1,6 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
 import { dressLounge } from './lounge.js?p=2';
-import { dressRooms, shapeProps, shaker, fitDoors } from './rooms.js?p=2';
+import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=2';
 import { loadDetails } from './detail.js?p=2';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
@@ -734,11 +734,11 @@ export function buildWorld(scene, mobile = false) {
   piece('WoodenTable_01', [2.2, -2.05, 4.4, -1.15, 0, 0.75], 0, () => {                // ダイニングテーブル
     B(2.2, -2.05, 4.4, -1.15, 0.7, 0.75, M.wood, { table: true, r: 0.015 }); legs(2.28, -1.97, 4.32, -1.23, 0.7, 0.08, M.wood);
   });
-  const chair = (x, z, back) => piece('dining_chair_02', [x - 0.23, z - 0.27, x + 0.23, z + 0.27, 0, 0.96], back > 0 ? Math.PI : 0, () => {   // back: 背もたれが+z側なら1、-z側なら-1
+  const chair = (x, z, back) => piece('kitchen-chair', [x - 0.27, z - 0.26, x + 0.27, z + 0.26, 0, 0.88], back * Math.PI / 2, () => {   // back: 背もたれが+z側なら1、-z側なら-1
     B(x - 0.21, z - 0.21, x + 0.21, z + 0.21, 0.4, 0.45, M.woodLight, { r: 0.012 });
     legs(x - 0.2, z - 0.2, x + 0.2, z + 0.2, 0.4, 0.04, M.woodLight);
     const bz = z + back * 0.19;
-    B(x - 0.21, bz - 0.02, x + 0.21, bz + 0.02, 0.6, 0.92, M.woodLight, { r: 0.012 });
+    B(x - 0.21, bz - 0.02, x + 0.21, bz + 0.02, 0.6, 0.88, M.woodLight, { r: 0.012 });
     V(x - 0.2, bz - 0.02, x - 0.16, bz + 0.02, 0.45, 0.6, M.woodLight); V(x + 0.16, bz - 0.02, x + 0.2, bz + 0.02, 0.45, 0.6, M.woodLight);
   });
   chair(2.8, -2.42, -1); chair(3.8, -2.42, -1); chair(2.8, -0.78, 1); chair(3.8, -0.78, 1);
@@ -784,8 +784,13 @@ export function buildWorld(scene, mobile = false) {
 
   // ── 洗面・物置 ──
   const washer = (z0) => {
-    B(9.2, z0, 9.97, z0 + 0.72, 0, 0.9, M.white, { r: 0.03 });
-    const d = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), M.glass); d.position.set(9.195, 0.48, z0 + 0.36); d.rotation.y = -Math.PI / 2; parent.add(d); props.washer ??= d;
+    piece('laundry-washer', [9.16, z0 + 0.02, 9.95, z0 + 0.7, 0, 0.9], Math.PI, () => {
+      B(9.2, z0, 9.97, z0 + 0.72, 0, 0.9, M.white, { r: 0.03 });
+      washerFront(parent, { M, V, std }, z0 + 0.36);
+      const window = new THREE.Mesh(new THREE.CircleGeometry(0.2, 24), M.glass); window.position.set(9.195, 0.46, z0 + 0.36); window.rotation.y = -Math.PI / 2; parent.add(window);
+    });
+    if (props.washer) return;
+    props.washer = laundrySpin(); props.washer.position.set(9.172, 0.445, z0 + 0.36); parent.add(props.washer);   // 運転中だけ見える洗濯物
   };
   washer(4.9); washer(5.7);
   piece('steel_frame_shelves_01', [[5.14, 4.2, 5.56, 5.0, 0, 1.8], [5.14, 5.0, 5.56, 5.8, 0, 1.8], [5.14, 5.8, 5.56, 6.6, 0, 1.8]], Math.PI / 2, () => {
@@ -870,7 +875,7 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = true;
       // 黒くつぶれていた革と古材を、写真として自然な明るさに戻す
-      const lift = { dining_chair_02: [3.4, 2.5, 1.9], WoodenTable_01: [1.75, 1.55, 1.35], GothicBed_01: [1.9, 1.6, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
+      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5], WoodenTable_01: [1.75, 1.55, 1.35], GothicBed_01: [1.9, 1.6, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
       if (lift && !o.material.userData.lifted) { o.material.color.setRGB(...lift); o.material.userData.lifted = true; }
     });
     scene.add(w); if (s.fallback.parent) scene.remove(s.fallback);

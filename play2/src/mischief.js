@@ -171,6 +171,7 @@ export function createMischief(scene, { noise, sfx }) {
       const far = Math.hypot(cat.x - NEST.x, cat.z - NEST.z);
       sign.visible = loaded && far > 1.6;
       for (const p of list) {
+        if (p.id === 'washer') p.mat.opacity += ((p.on ? .88 : 0) - p.mat.opacity) * Math.min(1, dt * 5);
         if (!p.on) continue;
         p.t += dt;
         if (p.id === 'tv') p.mat.emissive.setHSL((time * .23) % 1, .55, .5 + .12 * Math.sin(time * 9)), p.mat.emissiveIntensity = .9;
