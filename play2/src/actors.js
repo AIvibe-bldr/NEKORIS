@@ -316,11 +316,11 @@ export function buildVacuum() {
 export function makeAlert() {
   const c = document.createElement('canvas'); c.width = c.height = 64;
   const g = c.getContext('2d');
-  g.fillStyle = '#e8362a'; g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
-  g.fillStyle = '#fff'; g.font = 'bold 46px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('!', 32, 35);
+  g.fillStyle = '#c9472fe6'; g.beginPath(); g.arc(32, 32, 27, 0, 7); g.fill();
+  g.fillStyle = '#fff7ec'; g.beginPath(); g.moveTo(28, 14); g.lineTo(36, 14); g.lineTo(34, 38); g.lineTo(30, 38); g.fill(); g.beginPath(); g.arc(32, 46, 3.8, 0, 7); g.fill();
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, toneMapped: false }));
-  s.scale.setScalar(0.28); s.visible = false; s.renderOrder = 10;
+  s.scale.setScalar(0.2); s.visible = false; s.renderOrder = 10;
   return s;
 }
 
@@ -555,7 +555,7 @@ export function makeCat() {
   const paws = pawShadows(m.group, root, .53);
   walk.paused = run.paused = leap.paused = true;
   const walkPeriod = walk.getClip().duration, runPeriod = run.getClip().duration;
-  let time = 0, phase = 0, moving = 0, running = 0, air = 0, still = 0, sit = 0, blink = 2, breath = 0, puff = 0;
+  let time = 0, phase = 0, moving = 0, running = 0, air = 0, still = 0, sit = 0, blink = 2, breath = 0, puff = 0, gaze = 0, gazeUp = 0, bank = 0, squash = 0, fall = 0;
   return { group: m.group, update(dt, speed, o = {}) {
     time += dt;
     const k = 1 - Math.exp(-14 * dt);
@@ -594,8 +594,13 @@ export function makeCat() {
     const shut = .17 + .75 * sit;
     if (blink < -shut) blink = 2.2 + 4 * Math.random();
     catLid.value = blink < 0 ? Math.sin(-blink * Math.PI / shut) ** 2 : 0;
-    twist(B.neck[0], root, 0, 1, 0, Math.sin(time * 1.12) * 0.28 * rest);
-    twist(B.head[0], root, 1, 0, 0, Math.sin(time * 1.73) * 0.055 * rest);
+    // 気になる相手（獲物・追っ手）へ顔を向ける。いなければ、ときどき辺りを見回す
+    const watch = o.look ? 1 : 0, ease = 1 - Math.exp(-7 * dt);
+    gaze += ((o.look ? o.look.yaw : Math.sin(time * 1.12) * .28 * rest) - gaze) * ease;
+    gazeUp += ((o.look ? o.look.pitch : Math.sin(time * 1.73) * .055 * rest) - gazeUp) * ease;
+    twist(B.neck[0], root, 0, 1, 0, gaze * .55);
+    twist(B.head[0], root, 0, 1, 0, gaze * .45 * watch);
+    twist(B.head[0], root, 1, 0, 0, gazeUp);
     B.ears.forEach((ear, j) => {
       const twitch = Math.max(0, Math.sin(2.3 * time + j * 3.8)) ** 24;
       twist(ear, root, 0, 1, 0, (j ? -1 : 1) * (0.17 * twitch + 0.16 * running));
@@ -606,6 +611,13 @@ export function makeCat() {
     });
     const pitch = Math.max(-0.45, Math.min(0.45, -(o.vy || 0) * 0.07)) * air;
     m.inner.rotation.x += (pitch - m.inner.rotation.x) * k;
+    // 走りながら曲がるときは内側へ傾き、着地では一瞬沈む
+    bank += (Math.max(-.2, Math.min(.2, -(o.turn || 0) * .035 * running)) - bank) * (1 - Math.exp(-9 * dt));
+    m.inner.rotation.z = bank;
+    if (o.air) fall = Math.min(fall, o.vy || 0);
+    else if (fall < 0) { squash = Math.min(1, -fall / 6); fall = 0; }
+    squash *= Math.exp(-9 * dt);
+    m.inner.scale.y = protos.cat.s * (1 - .11 * squash);
     paws.update(o.air);
   } };
 }

@@ -42,7 +42,7 @@ const sun = new THREE.DirectionalLight(0xffe1bc, 4.65);
 sun.position.set(10.6, 7, -20); sun.castShadow = true;
 sun.shadow.mapSize.setScalar(coarse ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -13, right: 13, top: 6.5, bottom: -6.5, near: 2, far: 46 });
-sun.shadow.bias = -.00017; sun.shadow.normalBias = .009;
+sun.shadow.bias = -.0003; sun.shadow.normalBias = .024;
 scene.add(sun, sun.target);
 
 const { lights } = buildWorld(scene, coarse);
@@ -375,7 +375,7 @@ function startLevel(n) {
   }
   const manStart = [{ x: 5, z: -1.5 }, { x: -6, z: 5 }, { x: 1.5, z: 5 }];
   for (let i = 0; i < np; i++) {
-    const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.32); model.group.add(alert);
+    const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.22); model.group.add(alert);
     const bl = makeBlob(0.42, 0.4); bl.position.y = 0.011; model.group.add(bl);
     // 人の走りはネコの普段の足より速い。ダッシュか、登るか、隠れるかで逃げ切る
     const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
@@ -420,6 +420,20 @@ function updateHud(dt) {
   }
   if (msgT > 0) { msgT -= dt; if (msgT <= 0) $('msg').classList.remove('on'); }
 }
+// 追っ手・疑っている相手の方向を、画面中央を囲む弧で示す（画面の上が正面）
+$('threat').innerHTML = '<svg viewBox="0 0 100 100"><path d="M37 3.8A48 48 0 0 1 63 3.8"/></svg>'.repeat(5);
+const arcs = [...$('threat').children];
+function updateThreat() {
+  let n = 0;
+  if (game.state === 'play') for (const a of [...game.dogs, ...game.people]) {
+    const chase = a.state === 'chase'; if (!chase && a.sus < .15 || n >= arcs.length) continue;
+    const dx = a.x - cat.x, dz = a.z - cat.z, s = Math.sin(camYaw), c = Math.cos(camYaw), el = arcs[n++];
+    el.style.transform = `rotate(${Math.atan2(dz * s - dx * c, dx * s + dz * c).toFixed(3)}rad)`;
+    el.style.opacity = (chase ? THREE.MathUtils.clamp(1.25 - Math.hypot(dx, dz) / 9, .35, 1) : .25 + .5 * a.sus).toFixed(2);
+    el.classList.toggle('chase', chase);
+  }
+  for (; n < arcs.length; n++) arcs[n].style.opacity = 0;
+}
 const radar = createRadar(boxes, game, cat, clearInput, NEST);
 
 // ───────────── ネコ ─────────────
@@ -456,6 +470,21 @@ function updateCat(dt) {
   syncCatPose(dt);
 }
 
+// 顔を向ける相手。追っ手を優先し、次にいちばん近い見えているネズミ
+function interest() {
+  let best = null, score = Infinity;
+  const weigh = (a, height, range, weight) => {
+    const dx = a.x - cat.x, dz = a.z - cat.z, dist = Math.hypot(dx, dz), yaw = angDiff(Math.atan2(dx, dz), cat.yaw);
+    if (dist > range || dist < .2 || Math.abs(yaw) > 1.9 || dist * weight > score || !los(cat.x, cat.z, a.x, a.z)) return;
+    score = dist * weight;
+    best = { yaw: THREE.MathUtils.clamp(yaw, -1.05, 1.05), pitch: THREE.MathUtils.clamp(-Math.atan2(height - cat.y - .29, dist), -.42, .4) };
+  };
+  for (const a of game.dogs) weigh(a, .55, a.state === 'chase' ? 6 : 3.5, a.state === 'chase' ? .3 : 1);
+  for (const a of game.people) weigh(a, 1.5, a.state === 'chase' ? 6 : 3, a.state === 'chase' ? .3 : 1.2);
+  if (!cat.carry.length) for (const a of game.mice) weigh(a, .05, 4, .8);
+  return best;
+}
+
 // リスポーンしたフレームにも、猫・足元の影・カメラで同じ位置を使う。
 function syncCatPose(dt) {
   const c = cat;
@@ -463,7 +492,8 @@ function syncCatPose(dt) {
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.yaw;
   const gy = groundAt(c.x, c.z, 0.06, c.y);
   catBlob.position.set(c.x, gy + 0.012, c.z); catBlob.rotation.z = c.yaw; catBlob.material.opacity = 0.45 * Math.max(0.25, 1 - (c.y - gy) * 0.8);
-  c.model.update(dt, hs, { run: hs > 4.2, air: !c.onGround, vy: c.vy, effort: 1 - c.stamina, alert: c.stun > 0 || [...game.dogs, ...game.people].some(a => a.state === 'chase') });
+  const turn = dt ? angDiff(c.yaw, c.lastYaw ?? c.yaw) / dt : 0; c.lastYaw = c.yaw;
+  c.model.update(dt, hs, { look: interest(), turn, run: hs > 4.2, air: !c.onGround, vy: c.vy, effort: 1 - c.stamina, alert: c.stun > 0 || [...game.dogs, ...game.people].some(a => a.state === 'chase') });
   holdMice(dt);
 }
 
@@ -1013,7 +1043,7 @@ function loseLife(who) {
     return;
   }
   const lost = dropAll(); game.combo = 1; game.comboT = 0; game.slow = 0;
-  showMsg(`${who}につかまった！${lost ? ` ネズミ${lost}匹に逃げられた…` : ''}　のこり ❤️${game.lives}`, 2.2);
+  showMsg(`${who}につかまった！${lost ? ` ネズミ${lost}匹に逃げられた…` : ''}　のこり ${game.lives}`, 2.2);
   resetCat(); cat.inv = 3;
   for (const d of game.dogs) { d.state = 'patrol'; d.sus = 0; d.close = 0; d.ignore = 4; d.path = null; d.wait = 0.5; mark(d); }
   for (const p of game.people) { p.sus = 0; p.cool = 4; if (p.state === 'chase' || p.state === 'investigate') backToLife(p, 4); }
@@ -1101,7 +1131,7 @@ function frame(now) {
       model.setDistance?.(distance, coarse, furShown);
     }
   }
-  updateHud(dt); radar.draw();
+  updateHud(dt); updateThreat(); radar.draw();
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

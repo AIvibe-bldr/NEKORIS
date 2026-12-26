@@ -33,12 +33,21 @@
 }
 #carry {margin:2px 0 0 58px; background:none; border:0; padding:0; color:var(--sun); font-size:14px; font-weight:600; line-height:1.5; font-family:inherit; text-shadow:0 1px 3px #000c, 0 0 12px #0008}
 #combo {-webkit-text-stroke:0; text-shadow:0 1px 4px #000b; left:calc(var(--left) + 58px); font-size:20px; font-weight:700; font-family:inherit}
-#eye {background:var(--glass); border:1px solid var(--line)}
+/* 目のゲージは最上段、メッセージはその下。同時に出ても重ならない */
+#eye {top:calc(var(--top) + 4px); height:36px; box-sizing:border-box; background:var(--glass); border:1px solid var(--line)}
+@container (aspect-ratio >= 1/1) {#msg {top:calc(var(--top) + 52px)}}
+@container (aspect-ratio >= 1/1) and (width < 1000px) {#msg {top:calc(var(--top) + 98px); max-width:none; white-space:nowrap}}
+@container (width < 350px) {#eye {left:38%}}
 #act {background:var(--glass); color:var(--text); border:1px solid var(--line); font-size:15px; font-weight:600; font-family:inherit; -webkit-backdrop-filter:blur(10px); backdrop-filter:blur(10px)}
 #act kbd {background:var(--text); color:var(--ink)}
 #flash {background:radial-gradient(transparent 40%,#7a1d12b0)}
 #slow {box-shadow:inset 0 0 120px #e9dcc288}
 .playing #hud::before {content:""; position:absolute; inset:0; z-index:-1; background:linear-gradient(#0b080599,transparent 96px)}
+
+/* 追っ手の方向 */
+#threat {position:absolute; left:50%; top:72%; width:min(42cqh,40cqw); aspect-ratio:1; transform:translate(-50%,-50%); filter:drop-shadow(0 1px 3px #0008)}
+#threat svg {position:absolute; inset:0; width:100%; height:100%; opacity:0; transition:opacity .2s; overflow:visible; fill:none; stroke:#e6b566; stroke-width:2.6; stroke-linecap:round}
+#threat svg.chase {stroke:#e5533c; stroke-width:3.6}
 
 /* タッチ操作 */
 .tb, #bJump, #bDash, #bAct {
@@ -97,6 +106,7 @@
 #rotateHint {display:none}
 @container (aspect-ratio < 1/1) {
   .home .hero {height:62cqh; object-position:50% 100%}
+  #eye {top:calc(var(--top) + var(--radar) * .7 + 18px)}
   #msg {top:calc(var(--top) + var(--radar) * .7 + 66px)}
   #carry {max-width:calc(100% - var(--radar) - 70px)}
   #overlay.home:not(.reading) {align-items:flex-end}

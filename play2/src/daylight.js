@@ -45,7 +45,7 @@ const sampleLight = `
 `;
 const indirect = `
   // The two irradiance channels are sqrt-encoded fractions of the sphere.
-  vec3 spill = vec3(.50,.70,1.) * min(1.2, skyLight * 11.)
+  vec3 spill = vec3(.72,.80,.93) * min(1.2, skyLight * 11.)
              + vec3(1.,.57,.25) * min(.38, bounceLight * 2.1);
   reflectedLight.indirectDiffuse += spill * material.diffuseColor;
   reflectedLight.indirectDiffuse *= mix(.22,1.,roomAO);
@@ -97,7 +97,7 @@ const air = `
     float column = max(0.,end-start) * d;
     float backlit = max(0.,dot(normalize(delta),vec3(.448,.295,-.844)));
     float haze = min(.1,.00092*d*d);
-    return mix(radiance,vec3(.27,.34,.46),haze) +
+    return mix(radiance,vec3(.36,.38,.42),haze) +
       vec3(1.,.73,.4) * column * (.012 + .06*pow(backlit,5.));
   }
 `;
