@@ -1,8 +1,8 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=2';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=3';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { rng } from './world.js?p=2';
-import { isTouch, lite } from './device.js?p=2';
+import { rng } from './world.js?p=3';
+import { isTouch, lite } from './device.js?p=3';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -715,7 +715,7 @@ export function makeDog(i = 0) {
   walk.paused = run.paused = true;
   let phase = 0, time = Math.random() * 3, moving = 0, running = 0, sitting = 0;
   let wag = 0, wagPhase = time, look = 0, pitch = 0, bark = 0, sniff = 0;
-  let turn = 0, pivot = 0, lastSpeed = 0, lean = 0;
+  let turn = 0, pivot = 0, lastSpeed = 0, lean = 0, duck = 0;
   idle.time = sit.time = time;
   return {
     group: m.group,
@@ -762,7 +762,8 @@ export function makeDog(i = 0) {
       look += ((o.look || 0) + .28 * sniff * Math.sin(5 * time) - look) * k;
       pitch += (THREE.MathUtils.clamp(o.pitch || 0, -.72, .44) - pitch) * k;
       bark += ((o.bark ? 1 : 0) - bark) * (1 - Math.exp(-24 * dt));
-      const nod = pitch * .83 + sniff * (.68 + .05 * Math.sin(time * 15)) - .11 * bark;
+      duck += ((o.duck || 0) - duck) * (1 - Math.exp(-11 * dt));
+      const nod = pitch * .83 * (1 - duck) + .95 * duck + sniff * (.68 + .05 * Math.sin(time * 15)) - .11 * bark;
       twist(B.neck[0], root, 0, 1, 0, look * .48);
       twist(B.head[0], root, 0, 1, 0, look * .32);
       twist(B.neck[0], root, 1, 0, 0, nod * .66);
@@ -872,7 +873,10 @@ export function makePerson(i = 0) {
   const face = portraitSurface(top, i % 2);
   const curl = B.tip[0].parent;
   let T = Math.random() * 9, reach = 0, down = 0, look = 0, idle = 1;
-  return { group: m.group, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
+  const palm = new THREE.Vector3();
+  /** 右の手のひらの位置 */
+  const hand = out => B.hand[0].getWorldPosition(out).lerp(B.tip[0].getWorldPosition(palm), .6);
+  return { group: m.group, hand, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
     T += dt;
     idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
     a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (1.25 + .5 * sprint));

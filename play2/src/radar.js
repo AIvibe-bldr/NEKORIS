@@ -1,6 +1,6 @@
 // One north-up floor plan for the HUD and the paused, full-size map.
 // Coordinates in the drawing routines are in a 400 x 280 reference frame.
-import { pawMark } from './mischief.js?p=2';
+import { pawMark } from './mischief.js?p=3';
 
 const W = 400, H = 280, scale = 17.6;
 const X = x => W / 2 + x * scale, Z = z => H / 2 + z * scale;

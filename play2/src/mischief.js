@@ -1,6 +1,7 @@
 // いたずらできる小物、割れた破片、ネコの寝床。
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { props, boxes, groundAt } from './world.js?p=2';
+import { props, boxes, groundAt } from './world.js?p=3';
+import { makeBroadcast } from './chores.js?p=3';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...o });
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -78,6 +79,8 @@ export function createMischief(scene, { noise, sfx }) {
     Object.assign(p, at(p.mesh)); p.home = p.mesh.position.clone(); p.spin = p.mesh.rotation.clone();
     if (p.kind === 'switch') p.mat = p.mesh.material = p.mesh.material.clone();
   }
+  const tv = list.find(p => p.id === 'tv'), show = makeBroadcast();
+  tv.mat.emissiveMap = show.map; tv.mat.emissive.set(0);
   const fruitHome = props.fruit.map(f => f.position.clone());
   const bits = [];
   const cube = new THREE.BoxGeometry(1, 1, 1), sheet = new THREE.PlaneGeometry(.2, .2, 2, 2), paper = std(0xffffff, { side: THREE.DoubleSide, roughness: 1 });
@@ -113,9 +116,8 @@ export function createMischief(scene, { noise, sfx }) {
       for (const b of bits) if (!b.keep) scene.remove(b.mesh);
       bits.length = 0;
       for (const p of list) {
-        p.done = false; p.on = false; p.mess = null; p.pulls = 0;
+        p.done = false; p.on = p.busy = false; p.mess = null; p.pulls = 0;
         p.mesh.visible = true; p.mesh.position.copy(p.home); p.mesh.rotation.copy(p.spin);
-        if (p.mat) p.mat.emissiveIntensity = 1, p.mat.emissive.set(0x0a1626);
       }
       props.fruit.forEach((f, i) => { f.position.copy(fruitHome[i]); });
     },
@@ -123,7 +125,7 @@ export function createMischief(scene, { noise, sfx }) {
     near(cat) {
       let best = null, bd = 9;
       for (const p of list) {
-        if (p.done || p.on) continue;
+        if (p.done || p.on || p.busy) continue;
         const d = Math.hypot(p.x - cat.x, p.z - cat.z);
         if (d < (p.reach || .8) && d < bd && cat.y > p.y - .4) { best = p; bd = d; }
       }
@@ -157,10 +159,11 @@ export function createMischief(scene, { noise, sfx }) {
       sfx.slide();
       return p.pts;
     },
+    /** 人が自分で使っている間。ネコのいたずらとは違い、音で人を呼ばない */
+    serve(id, busy) { const p = list.find(q => q.id === id); p.busy = busy; if (busy) p.on = false; },
     /** 人が片づけた・電源を切った */
     tidy(p) {
       p.on = false; p.mess = null;
-      if (p.mat) p.mat.emissive.set(0x0a1626), p.mat.emissiveIntensity = 1;
       for (const b of bits) if (b.owner === p) b.life = 0;
     },
     update(dt, cat) {
@@ -171,11 +174,12 @@ export function createMischief(scene, { noise, sfx }) {
       const far = Math.hypot(cat.x - NEST.x, cat.z - NEST.z);
       sign.visible = loaded && far > 1.6;
       for (const p of list) {
-        if (p.id === 'washer') p.mat.opacity += ((p.on ? .88 : 0) - p.mat.opacity) * Math.min(1, dt * 5);
+        if (p.id === 'washer') p.mat.opacity += ((p.on || p.busy ? .88 : 0) - p.mat.opacity) * Math.min(1, dt * 5);
+        const live = p.on || p.busy;
+        if (p === tv) { p.mat.emissive.setScalar(live ? 1 : 0); if (live) show.update(dt); }
+        else if (live && p.kind === 'switch') p.mesh.rotation.z += dt * 7;
         if (!p.on) continue;
         p.t += dt;
-        if (p.id === 'tv') p.mat.emissive.setHSL((time * .23) % 1, .55, .5 + .12 * Math.sin(time * 9)), p.mat.emissiveIntensity = .9;
-        else p.mesh.rotation.z += dt * 7;
         if (p.t > 2.4) { p.t = 0; noise(p.x, p.z, p.r, p, true); }
       }
       for (let i = bits.length - 1; i >= 0; i--) {

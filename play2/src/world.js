@@ -1,7 +1,7 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?p=2';
-import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=2';
-import { loadDetails } from './detail.js?p=2';
+import { dressLounge } from './lounge.js?p=3';
+import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=3';
+import { loadDetails } from './detail.js?p=3';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../../play/vendor/GLTFLoader.js';
@@ -779,7 +779,7 @@ export function buildWorld(scene, mobile = false) {
   // ── 書斎 ──
   B(0.4, 6.3, 2.2, 6.97, 0.72, 0.76, M.woodLight, { table: true, r: 0.012 }); legs(0.44, 6.33, 2.16, 6.93, 0.72, 0.05, M.steelDark);   // 机
   V(1.25, 6.75, 1.35, 6.82, 0.76, 0.9, M.black); V(0.95, 6.78, 1.65, 6.81, 0.86, 1.28, M.black);
-  panel(1.3, 1.07, 6.775, 0.66, 0.38, '-z', M.glass);
+  props.monitor = panel(1.3, 1.07, 6.775, 0.66, 0.38, '-z', M.glass.clone());
   props.keyboard = V(1.05, 6.45, 1.55, 6.6, 0.76, 0.775, M.black);
   props.tissue = V(-6.1, -4.38, -5.9, -4.27, 0.41, 0.48, std(0x7fb5c9, { roughness: 0.9 }));
   B(1.08, 5.55, 1.52, 5.99, 0.42, 0.48, M.black, { r: 0.02 }); cyl(1.3, 5.77, 0.03, 0.06, 0.42, M.steelDark); cyl(1.3, 5.77, 0.26, 0.02, 0.06, M.steelDark, 0.04);   // 椅子
