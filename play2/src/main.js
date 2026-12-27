@@ -942,7 +942,7 @@ function updatePerson(p, dt, surface) {
     target: p.grab ? cat : null,
     table: p.grab && under ? surface : null,
     look: eyeing ? THREE.MathUtils.clamp(angDiff(toCat, p.yaw), -0.9, 0.9) : 0,
-    pitch: eyeing ? Math.atan2(p.eye - cat.y - .17, dist) : pose === 'crouch' ? .7 : pose === 'work' || pose === 'type' || pose === 'hold' || pose === 'phone' ? .42 : 0,
+    pitch: eyeing ? Math.atan2(p.eye - cat.y - .17, dist) : pose === 'crouch' ? .7 : pose === 'work' || pose === 'type' || pose === 'hold' ? .42 : 0,
   });
   return catching;
 }

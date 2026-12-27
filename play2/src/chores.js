@@ -176,7 +176,7 @@ export function createChores(scene, mischief) {
           if (h.pour > .8) { m.updateMatrixWorld(); pouring = m.localToWorld(mouth.set(0, .16, 0)); }
         } else {                                     // 本・マグ・スマホは、両手の姿勢と同じ場所に置く
           const it = p.model.arms.item;
-          if (it.on) { p.model.group.localToWorld(m.position.copy(it.at)); m.rotation.x = it.tilt; h.at = true; if (m.userData.spoon) m.userData.spoon.position.set(-.05 + it.x, .012, -.015 + it.z); } else if (!h.at) m.scale.setScalar(.01);
+          if (it.on) { p.model.group.localToWorld(m.position.copy(it.at)); m.rotation.x = it.tilt; h.at = true; if (it.free) m.quaternion.copy(p.model.group.quaternion).multiply(it.q); if (m.userData.spoon) m.userData.spoon.position.set(-.05 + it.x, .012, -.015 + it.z); } else if (!h.at) m.scale.setScalar(.01);
         }
       }
       const eating = dogs.some(d => d.eating && d.state === 'patrol' && Math.hypot(d.x - BOWL.x, d.z - BOWL.z) < 1.1);

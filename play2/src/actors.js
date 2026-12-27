@@ -834,7 +834,7 @@ export function makePerson(i = 0) {
     neck: /^mixamorigNeck_\d+$/,
     spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/,
     hips: /^mixamorigHips_\d+$/, thighs: pair('UpLeg'), shins: pair('Leg'), feet: pair('Foot'),
-    arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/, hands: pair('Hand'),
+    arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/, hands: pair('Hand'), knuckles: pair('HandMiddle1'), tips: pair('HandMiddle3'),
   });
   const aim = reachingArm(B), arms = makeArms(m.group, B);
   // 走りは歩行を土台に、脚の振りを大きくして作る（歩きの早回しに見えないように）
@@ -848,7 +848,7 @@ export function makePerson(i = 0) {
       bone.quaternion.copy(stand).multiply(dq);
     }
   }
-  const poses = { work: 0, type: 0, sit: 0 };
+  const poses = { work: 0, type: 0, sit: 0, phone: 0 };
   let sit = 0, sprint = 0;
   const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
   let squat = 0, lean = 0, gaze = 0, table = null;
@@ -951,6 +951,7 @@ export function makePerson(i = 0) {
     twist(B.neck[0], root, 1, 0, 0, pitch * .34);
     twist(B.head[0], root, 1, 0, 0, pitch * .66);
     twist(B.neck[0], root, 0, 1, 0, .22 * look);
+    twist(B.head[0], root, 0, 0, 1, .15 * poses.phone);          // 受話器のほうへ首をかしげる
     twist(B.arms[0], root, 1, 0, 0, -lean + 0.48 * squat);
     twist(B.fore[0], root, 1, 0, 0, -1.14 * squat);
     twist(B.head[0], root, 0, 1, 0, 0.62 * look + Math.sin(T * 0.54) * 0.096 * idle * (1 - down));
