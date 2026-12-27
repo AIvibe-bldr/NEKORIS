@@ -102,6 +102,17 @@ function book() {
   }
   return g;
 }
+function fryingPan() {
+  const g = new THREE.Group(), iron = std(0x24262a, { roughness: .38, metalness: .5 }), wood = std(0xb98a58);
+  const wall = [[0, .004], [.1, .004], [.128, .04], [.133, .04], [.104, 0], [0, 0]].map(([r, y]) => new THREE.Vector2(r, y));
+  const pan = new THREE.Mesh(new THREE.LatheGeometry(wall, 36), iron); iron.side = THREE.DoubleSide;
+  const grip = new THREE.Mesh(new THREE.CapsuleGeometry(.0105, .15, 4, 10), std(0x17181a, { roughness: .6 })); grip.position.set(.142, .05, -.175); grip.rotation.set(Math.PI / 2, 0, -.68, 'YXZ'); grip.rotation.y = -.68; grip.rotation.z = 0;
+  const egg = new THREE.Mesh(new THREE.SphereGeometry(.058, 20, 8), std(0xf3eee2, { roughness: .4 })); egg.scale.set(1, .1, .86); egg.position.set(.028, .009, .03);
+  const yolk = new THREE.Mesh(new THREE.SphereGeometry(.02, 16, 10), std(0xe8a323, { roughness: .3 })); yolk.scale.y = .6; yolk.position.set(.03, .015, .03);
+  const spoon = new THREE.Group(), stick = new THREE.Mesh(new THREE.CapsuleGeometry(.0065, .24, 4, 8), wood), blade = new THREE.Mesh(new THREE.BoxGeometry(.046, .07, .006), wood);
+  stick.position.y = .15; blade.position.y = .035; spoon.add(stick, blade); spoon.name = 'spoon'; spoon.position.set(-.05, .012, -.015); spoon.rotation.set(-.42, 0, .3);
+  g.add(pan, grip, egg, yolk, spoon); g.userData.spoon = spoon; return g;
+}
 function handset() {
   const g = new THREE.Group();
   const face = new THREE.Mesh(new THREE.PlaneGeometry(.064, .138), std(0x101418, { emissive: 0xbcd3e6, emissiveIntensity: .8, roughness: .2 }));
@@ -111,7 +122,7 @@ function handset() {
 
 // 持つ物。carry は用事へ向かう途中から持っていくもの
 const ITEMS = {
-  feed: { make: foodBag, carry: true }, tea: { make: mug, carry: true }, bed: { make: book, carry: true },
+  cook: { make: fryingPan }, feed: { make: foodBag, carry: true }, tea: { make: mug, carry: true }, bed: { make: book },
   books: { make: book }, phone: { make: handset },
 };
 
@@ -163,9 +174,10 @@ export function createChores(scene, mischief) {
           h.pour += ((busy ? 1 : 0) - h.pour) * Math.min(1, dt * 3);
           m.rotation.x = 1.95 * h.pour; m.position.y -= .1 * (1 - h.pour); m.position.x += fx * .06; m.position.z += fz * .06;
           if (h.pour > .8) { m.updateMatrixWorld(); pouring = m.localToWorld(mouth.set(0, .16, 0)); }
-        } else if (h.id === 'tea') { m.position.x += fx * .045; m.position.y -= .045; m.position.z += fz * .045; }
-        else if (h.id === 'phone') { m.rotation.x = .45; m.position.x += fx * .02; m.position.y += .05; m.position.z += fz * .02; }
-        else { m.position.x += fx * .07 + fz * .09; m.position.z += fz * .07 - fx * .09; m.position.y += .02; m.rotation.x = .75; }
+        } else {                                     // 本・マグ・スマホは、両手の姿勢と同じ場所に置く
+          const it = p.model.arms.item;
+          if (it.on) { p.model.group.localToWorld(m.position.copy(it.at)); m.rotation.x = it.tilt; h.at = true; if (m.userData.spoon) m.userData.spoon.position.set(-.05 + it.x, .012, -.015 + it.z); } else if (!h.at) m.scale.setScalar(.01);
+        }
       }
       const eating = dogs.some(d => d.eating && d.state === 'patrol' && Math.hypot(d.x - BOWL.x, d.z - BOWL.z) < 1.1);
       level = clamp01(level + dt * (pouring ? .3 : eating ? -.09 : 0));

@@ -3,6 +3,7 @@ import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShe
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { rng } from './world.js?p=3';
 import { isTouch, lite } from './device.js?p=3';
+import { makeArms } from './arms.js?p=3';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -833,9 +834,9 @@ export function makePerson(i = 0) {
     neck: /^mixamorigNeck_\d+$/,
     spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/,
     hips: /^mixamorigHips_\d+$/, thighs: pair('UpLeg'), shins: pair('Leg'), feet: pair('Foot'),
-    arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/,
+    arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/, hands: pair('Hand'),
   });
-  const aim = reachingArm(B);
+  const aim = reachingArm(B), arms = makeArms(m.group, B);
   // 走りは歩行を土台に、脚の振りを大きくして作る（歩きの早回しに見えないように）
   const legs = [...B.thighs, ...B.shins].map(bone => ({ bone, stand: bone.quaternion.clone() }));
   const dq = new THREE.Quaternion();
@@ -847,7 +848,7 @@ export function makePerson(i = 0) {
       bone.quaternion.copy(stand).multiply(dq);
     }
   }
-  const poses = { work: 0, type: 0, hold: 0, phone: 0, sit: 0, crouch: 0 };
+  const poses = { work: 0, type: 0, sit: 0 };
   let sit = 0, sprint = 0;
   const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
   let squat = 0, lean = 0, gaze = 0, table = null;
@@ -876,7 +877,7 @@ export function makePerson(i = 0) {
   const palm = new THREE.Vector3();
   /** 右の手のひらの位置 */
   const hand = out => B.hand[0].getWorldPosition(out).lerp(B.tip[0].getWorldPosition(palm), .6);
-  return { group: m.group, hand, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
+  return { group: m.group, hand, arms, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
     T += dt;
     idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
     a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (1.25 + .5 * sprint));
@@ -964,16 +965,10 @@ export function makePerson(i = 0) {
     twist(B.neck[0], root, 0, 0, 1, -.28 * stretch);
     twist(B.spine2[0], root, 0, 1, 0, shoulderTurn);
     twist(B.head[0], root, 0, 1, 0, -shoulderTurn);
-    // 家事・電話・読書などの手つき
-    const busy = Math.sin(T * 5.2), busy2 = Math.sin(T * 3.7 + 1);
-    const both = poses.work * .55 + poses.type * .42 + poses.hold * .38 + poses.crouch * .25 + poses.sit * .3;
-    twist(B.arms[0], root, 1, 0, 0, -both - .10 * busy2 * poses.work);
-    twist(B.arms[1], root, 1, 0, 0, -both - .16 * busy * poses.work - .45 * poses.phone);
-    const bend = poses.work * .95 + poses.type * 1.15 + poses.hold * 1.45 + poses.crouch * .5 + poses.sit * .85;
-    twist(B.fore[0], root, 1, 0, 0, -bend - .06 * busy * poses.type);
-    twist(B.fore[1], root, 1, 0, 0, -bend - .22 * busy2 * poses.work + .06 * busy * poses.type - 1.95 * poses.phone);
-    twist(B.spine[0], root, 1, 0, 0, .10 * poses.work + .06 * poses.type - .10 * poses.sit);
+    // 家事・読書などの前かがみ。手の位置は arms.js が決める
+    twist(B.spine[0], root, 1, 0, 0, .16 * poses.work + .17 * poses.type - .10 * poses.sit);
     clearTable();
+    arms.update(dt, o.hands, o.at, 1 - Math.max(reach, progress));
     if (target) aim(target, m.group.rotation.y, progress);
   } };
 }
