@@ -1,14 +1,15 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=3';
-import { loadDaylight, applyDaylight } from './daylight.js?p=3';
-import { createRadar } from './radar.js?p=3';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=4';
+import { loadDaylight, applyDaylight } from './daylight.js?p=4';
+import { createRadar } from './radar.js?p=4';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { createMischief, icon, NEST } from './mischief.js?p=3';
-import { createChores } from './chores.js?p=3';
-import { STATIONS, nextStation } from './routine.js?p=3';
+import { createMischief, icon, NEST } from './mischief.js?p=4';
+import { createChores } from './chores.js?p=4';
+import { STATIONS, nextStation } from './routine.js?p=4';
 import { RoomEnvironment } from '../../play/vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=3';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=3';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=4';
+import { loadMotion } from './motion.js?p=4';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=4';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -380,7 +381,7 @@ function startLevel(n) {
     const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.22); model.group.add(alert);
     const bl = makeBlob(0.42, 0.4); bl.position.y = 0.011; model.group.add(bl);
     // 人の走りはネコの普段の足より速い。ダッシュか、登るか、隠れるかで逃げ切る
-    const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, low: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
+    const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, low: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, slide: 0, gasp: 0, huff: 0, fret: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
     game.people.push(p); newErrand(p);
     scene.add(model.group);
   }
@@ -823,10 +824,12 @@ function approachCat(p, dt, surface, under) {
 }
 
 function startChase(p) {
-  p.state = 'chase'; p.doing = false; p.sus = 1; p.timer = 9; p.repath = 0; p.goal = null; p.lost = 0; p.lx = cat.x; p.lz = cat.z;
+  p.state = 'chase'; p.doing = false; p.sus = 1; p.timer = 9.45; p.gasp = .45; p.huff = 0;      // 追う前に、一瞬はっとする
+  p.repath = 0; p.goal = null; p.lost = 0; p.lx = cat.x; p.lz = cat.z;
   sfx.hey(); showMsg('「こらっ、待ちなさい！」', 1.4);
 }
 function backToLife(p, cool = 0) {
+  if (cool) p.huff = 1.9;                          // 追うのをやめたあと、その場で怒る（捕まえた時は、ほっとする）
   p.state = 'life'; p.cool = cool; p.sus = Math.min(p.sus, .2); p.path = null; p.mess = null; p.grab = 0; p.target = null;
   if (!p.doing) newErrand(p);
 }
@@ -834,13 +837,19 @@ function newErrand(p) {
   p.station = nextStation(p, game.people); p.doing = false; p.path = null; p.wait = STATIONS[p.station].dur * rand(.8, 1.2);
 }
 function investigate(p, x, z, mess = null) {
-  p.state = 'investigate'; p.doing = false; p.mess = mess; p.lx = x; p.lz = z; p.timer = 2.4; p.path = null; p.arrived = false;
+  p.state = 'investigate'; p.doing = false; p.mess = mess; p.lx = x; p.lz = z; p.timer = 2.4; p.path = null; p.arrived = false; p.fret = mess ? 1.6 : 0; p.huff = 0;
 }
 /** 最後の数十センチは、経路の格子を離れて決まった立ち位置へ寄る */
 function stepTo(p, x, z, yaw, dt) {
   const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz), k = Math.min(1, .9 * dt / Math.max(d, .001));
   p.x += dx * k; p.z += dz * k; p.spd = d > .04 ? .7 : 0; p.yaw = lerpAngle(p.yaw, yaw, dt * 6);
   return d < .03 && Math.abs(angDiff(p.yaw, yaw)) < .15;
+}
+
+const seatWalk = (p, speed) => Math.max(.2, Math.hypot(p.seat[0] - p.sx, p.seat[1] - p.sz) / speed);
+function toSeat(p) {
+  const e = THREE.MathUtils.lerp(p.slide, THREE.MathUtils.smoothstep(p.slide, 0, 1), .6);
+  p.x = THREE.MathUtils.lerp(p.sx, p.seat[0], e); p.z = THREE.MathUtils.lerp(p.sz, p.seat[1], e);
 }
 
 function updatePerson(p, dt, surface) {
@@ -856,10 +865,15 @@ function updatePerson(p, dt, surface) {
   let catching = false, reaching = false, pose = null;
   const seated = busy && st.seat && p.sus < .55;
 
-  if (p.sit > 0 && !seated) {                    // まず椅子から立ち上がる
-    p.sit = Math.max(0, p.sit - dt / .7); p.spd = 0;
-    const e = THREE.MathUtils.smoothstep(p.sit, 0, 1);
-    p.x = THREE.MathUtils.lerp(p.sx, p.seat[0], e); p.z = THREE.MathUtils.lerp(p.sz, p.seat[1], e);
+  if ((p.sit > 0 || p.slide > 0) && !seated) {   // まず椅子から立ち上がり、通路へ出る。ネコに気づいた時は急ぐ
+    const hurry = p.state !== 'life' || p.sus > .4; p.spd = 0; p.gasp = Math.max(0, p.gasp - dt);
+    if (p.sit > 0) p.sit = Math.max(0, p.sit - dt / (hurry ? .55 : 1.25));
+    else p.slide = Math.max(0, p.slide - dt / seatWalk(p, hurry ? 1.5 : .62));
+    toSeat(p);
+  } else if (p.gasp > 0 && chasing) {
+    p.gasp -= dt; p.spd = 0; p.yaw = lerpAngle(p.yaw, toCat, dt * 9); p.lx = cat.x; p.lz = cat.z;
+  } else if (p.huff > 0 && p.state === 'life') {
+    p.huff -= dt; p.spd = 0; if (cat.inv <= 0 || dist > 1) p.yaw = lerpAngle(p.yaw, Math.atan2(p.lx - p.x, p.lz - p.z), dt * 3);
   } else if (p.state === 'life') {
     if (p.sus > .4 && sees) {                    // 手を止めて、気配のほうを見る
       p.spd = 0; p.lx = cat.x; p.lz = cat.z; p.peek = 1.1; p.yaw = lerpAngle(p.yaw, toCat, dt * 4);
@@ -870,11 +884,11 @@ function updatePerson(p, dt, surface) {
       if (!p.path) setPath(p, navMan, st.x, st.z);
       if (follow(p, navMan, 1.25, dt) && stepTo(p, st.x, st.z, st.yaw, dt)) { p.doing = true; p.sx = p.x; p.sz = p.z; p.seat = st.seat; }
     } else {
-      p.spd = 0; pose = st.pose;
+      p.spd = 0; pose = !st.seat || p.sit > .8 ? st.pose : null;      // 腰を下ろしきってから手元を見る
       if (st.seat) {
-        p.sit = Math.min(1, p.sit + dt / .8);
-        const e = THREE.MathUtils.smoothstep(p.sit, 0, 1);
-        p.x = THREE.MathUtils.lerp(p.sx, p.seat[0], e); p.z = THREE.MathUtils.lerp(p.sz, p.seat[1], e);
+        // 座面の前まで足を運び、止まってから腰を下ろす
+        if (p.slide < 1) p.slide = Math.min(1, p.slide + dt / seatWalk(p, .62)); else p.sit = Math.min(1, p.sit + dt / 1.65);
+        toSeat(p);
       }
       p.yaw = lerpAngle(p.yaw, st.yaw, dt * 4);
       p.wait -= dt; if (p.wait <= 0) newErrand(p);
@@ -886,7 +900,8 @@ function updatePerson(p, dt, surface) {
     else if (follow(p, navMan, 2.0, dt)) {
       p.spd = 0;
       const m = p.mess;
-      if (m && (m.on || m.mess)) { p.state = 'clean'; p.timer = m.on ? 1.1 : 4.2; }
+      if (m && m.mess && p.fret > 0) { p.fret -= dt; p.yaw = lerpAngle(p.yaw, Math.atan2(m.mess.x - p.x, m.mess.z - p.z), dt * 6); }      // 散らかりようを見て頭を抱える
+      else if (m && (m.on || m.mess)) { p.state = 'clean'; p.timer = m.on ? 1.1 : 4.2; }
       else { p.base ??= p.yaw; p.yaw = lerpAngle(p.yaw, p.base + Math.sin((2.4 - p.timer) * 2.6) * 1.1, dt * 5); p.timer -= dt; if (p.timer <= 0) { p.base = null; backToLife(p); } }
     }
   } else if (p.state === 'clean') {              // 片づけ中は、ほとんど周りを見ていない
@@ -931,12 +946,16 @@ function updatePerson(p, dt, surface) {
   if (p.bubble) p.bubble.position.y = top;
   p.query.position.y = top + (p.bubble ? .32 : 0);
   const last = p.model.group.position;
-  const stepSpeed = p.sit > 0 ? 0 : Math.min(p.spd, Math.hypot(last.x - p.x, last.z - p.z) / dt);
+  const stepSpeed = p.sit > 0 || p.slide > 0 ? 0 : Math.min(p.spd, Math.hypot(last.x - p.x, last.z - p.z) / dt);
   p.model.group.position.set(p.x, 0, p.z); p.model.group.rotation.y = p.yaw;
   const eyeing = sees && (chase || p.sus > .3);
+  // 気持ち：表情 mood と、体のしぐさ act
+  const gasp = chase && p.gasp > 0 && !(p.sit > 0), huff = p.state === 'life' && p.huff > 0, dismay = p.state === 'investigate' && !!p.mess?.mess && p.spd === 0 && p.fret > 0 && p.fret < 1.6;
+  const act = gasp ? 'startle' : dismay ? 'fret' : huff && cat.inv <= 0 ? 'hips' : null;
+  const mood = chase ? (p.gasp > 0 || p.sit > 0 ? 'surprise' : 'angry') : huff ? (cat.inv > 0 ? 'happy' : 'angry') : p.mess || p.state === 'clean' ? 'trouble' : p.sus > .3 || p.peek > 0 || p.state === 'investigate' ? 'wonder' : doing && (p.station === 'tv' || p.station === 'phone' || p.station === 'tea') ? 'happy' : 'calm';
   p.model.update(dt, stepSpeed, {
-    chase, pose, hands: doing && (!st.seat || p.sit > .35) ? st.hands : pose === 'crouch' ? 'wipe' : pose === 'work' && p.state === 'clean' ? 'reach' : task === null && p.state === 'life' && p.station === 'tea' ? 'mug' : null, at: doing ? st.at : p.state === 'clean' ? { y: .95, z: .42 } : null,
-    sit: THREE.MathUtils.smoothstep(p.sit, 0, 1),
+    chase, mood, pose: act || pose, hands: act ? act : doing && (!st.seat || p.sit > .85) ? st.hands : pose === 'crouch' ? 'wipe' : pose === 'work' && p.state === 'clean' ? 'reach' : task === null && p.state === 'life' && p.station === 'tea' ? 'mug' : null, at: doing ? st.at : p.state === 'clean' ? { y: .95, z: .42 } : null,
+    sit: p.sit, rise: !seated,
     reach: p.grab || (chase && sees && !surface && cat.y <= WAIST ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0),
     crouch: under && p.grab ? Math.min(1, p.grab * 1.6) : 0,
     target: p.grab ? cat : null,
@@ -1120,7 +1139,7 @@ function step(dt) {
 
 let ratProto = null;
 export async function prepare(progress) {
-  const [assets] = await Promise.all([loadAssets(scene, progress, coarse, lite), loadDaylight()]);
+  const [assets] = await Promise.all([loadAssets(scene, progress, coarse, lite), loadDaylight(), loadMotion()]);
   ratProto = assets.rat;
   setCloth(assets.cloth);
   setCharacterModels(assets.chars);

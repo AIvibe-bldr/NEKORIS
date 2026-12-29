@@ -51,6 +51,7 @@ python3 -m http.server 8000   # → http://localhost:8000/
 | イヌ | [Dog from Lamps](https://sketchfab.com/3d-models/a43ed994cafc43ebae92dad0440c246b) / Flightyfelon | CC BY 4.0 |
 | 人 | [Man Woman Walk](https://sketchfab.com/3d-models/bbaa566445074509a32ef5059a9d0bc2) / Iko Nia | CC BY 4.0 |
 | 試作版（`/play2/`）の食卓と椅子、洗濯機、冷蔵庫、ベッド、洋服ダンス、廊下のコンソール | [fal.ai](https://fal.ai/) の Tripo H3.1 で生成（`tools/fal_assets.py`） | — |
+| 試作版（`/play2/`）の人の歩き・座り・待機の動き | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/)（NSF EIA-0196217 の助成で作成）。変換は `tools/mocap` | 研究・商用とも無料で利用可 |
 | 家具・観葉植物・ネズミ、床と壁のテクスチャ、窓の外の全天球写真 | [Poly Haven](https://polyhaven.com/) | CC0 |
 
 ネコ・イヌ・人のモデルは Objaverse データセット経由で取得し、大きさ・質感・動きの区間を調整して使っています。

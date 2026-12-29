@@ -1,9 +1,10 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=3';
+import { motions, clipFrom, makeSampler, makeFeet } from './motion.js?p=4';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=4';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { rng } from './world.js?p=3';
-import { isTouch, lite } from './device.js?p=3';
-import { makeArms } from './arms.js?p=3';
+import { rng } from './world.js?p=4';
+import { isTouch, lite } from './device.js?p=4';
+import { makeArms } from './arms.js?p=4';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -426,7 +427,10 @@ function resident(gltf, name, i) {
     const value = scene.getObjectByName(node)[property].toArray();
     return new track.constructor(track.name, [0, 1], value.concat(value));
   }));
-  return { scene, clips: { walk, stand }, arm: name, s: 1, off: new THREE.Vector3() };
+  // 実際の人の動きの記録があれば、歩きと待機はそちらを使う
+  const hips = scene.getObjectByName('mixamorigHips_' + i).position, real = motions['walk' + i] && motions['idle' + i];
+  const clips = real ? { walk: clipFrom(motions['walk' + i], i, hips, 'walk'), stand: clipFrom(motions['idle' + i], i, hips, 'stand') } : { walk, stand };
+  return { scene, clips, arm: name, s: 1, off: new THREE.Vector3(), real, hips: hips.clone(), pace: real ? motions['walk' + i].speed : 1.25 };
 }
 
 /** 読み込んだモデルを登録する（無ければコード生成の簡易モデルを使う） */
@@ -832,11 +836,13 @@ export function makePerson(i = 0) {
   const pair = part => ['Left', 'Right'].map(side => new RegExp('^mixamorig' + side + part + '_[0-9]+$'));
   const B = rig(m, top, {
     neck: /^mixamorigNeck_\d+$/,
-    spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, head: /^mixamorigHead_\d+$/,
+    spine: /^mixamorigSpine_\d+$/, spine2: /^mixamorigSpine2_\d+$/, spine1: /^mixamorigSpine1_\d+$/, clavicle: pair('Shoulder'), head: /^mixamorigHead_\d+$/,
     hips: /^mixamorigHips_\d+$/, thighs: pair('UpLeg'), shins: pair('Leg'), feet: pair('Foot'),
     arms: pair('Arm'), fore: pair('ForeArm'), hand: /^mixamorigRightHand_\d+$/, tip: /^mixamorigRightHandMiddle3_\d+$/, hands: pair('Hand'), knuckles: pair('HandMiddle1'), tips: pair('HandMiddle3'),
   });
-  const aim = reachingArm(B), arms = makeArms(m.group, B);
+  const aim = reachingArm(B), arms = makeArms(m.group, B), who = i % 2;
+  const real = p.real, sample = real && makeSampler(top, who), feet = real && makeFeet(m.group, m.inner, B);
+  const hips = B.hips[0], hipsRest = hips.position.clone(), move = new THREE.Vector3(); let rising = 0, seated = 0, seatT = Math.random() * 3;
   // 走りは歩行を土台に、脚の振りを大きくして作る（歩きの早回しに見えないように）
   const legs = [...B.thighs, ...B.shins].map(bone => ({ bone, stand: bone.quaternion.clone() }));
   const dq = new THREE.Quaternion();
@@ -848,7 +854,7 @@ export function makePerson(i = 0) {
       bone.quaternion.copy(stand).multiply(dq);
     }
   }
-  const poses = { work: 0, type: 0, sit: 0, phone: 0 };
+  const poses = { work: 0, type: 0, sit: 0, phone: 0, startle: 0, hips: 0, fret: 0 };
   let sit = 0, sprint = 0;
   const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
   let squat = 0, lean = 0, gaze = 0, table = null;
@@ -880,15 +886,15 @@ export function makePerson(i = 0) {
   return { group: m.group, hand, arms, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
     T += dt;
     idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
-    a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (1.25 + .5 * sprint));
+    a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (p.pace + .5 * sprint));
     sprint += (THREE.MathUtils.smoothstep(sp, 2.1, 3.4) - sprint) * (1 - Math.exp(-dt * 9));
-    for (const key in poses) poses[key] += ((o.pose === key ? 1 : 0) - poses[key]) * (1 - Math.exp(-dt * 6));
-    sit = o.sit || 0;
+    for (const key in poses) poses[key] += ((o.pose === key ? 1 : 0) - poses[key]) * (1 - Math.exp(-dt * (key === 'startle' ? 16 : 6)));
+    sit = real ? 0 : THREE.MathUtils.smoothstep(o.sit || 0, 0, 1);
     a.setEffectiveWeight(1-idle);
     m.acts.stand.setEffectiveWeight(idle);
     curl.quaternion.identity();
-    m.reset();
-    m.mixer.update(dt);
+    m.reset(); hips.position.copy(hipsRest);
+    m.mixer.update(dt); hipsRest.copy(hips.position);
     // A constant clip can skip rewriting unchanged tracks. Restore only the
     // per-frame additive posing before evaluating the next animation sample.
     for (const bones of Object.values(B)) {
@@ -901,12 +907,21 @@ export function makePerson(i = 0) {
     look += ((o.look || 0) - look) * k;
     gaze += (THREE.MathUtils.clamp(o.pitch || 0, -.36, 1.05) - gaze) * k;
 
-    face.update(dt);
+    face.update(dt, o.mood);
     curl.rotation.z = 0.16 * (1 - reach) + 0.24 * THREE.MathUtils.smoothstep(o.reach || 0, .82, 1);
     if (sprint > .01) stretchStride(1 + .48 * sprint);
     const stride = a.time / dur * Math.PI * 2;
     m.inner.position.copy(p.off);
     m.inner.position.y += .035 * sprint * Math.abs(Math.sin(stride));
+    if (real && o.sit > 0) {                 // 座る・立つ：記録を進み具合 o.sit に合わせて読む
+      const k = 1 - Math.exp(-dt * 9), down = motions['sit' + who], up = motions['rise' + who];
+      rising += ((o.rise ? 1 : 0) - rising) * k; seated += ((o.sit >= 1 ? 1 : 0) - seated) * (1 - Math.exp(-dt * 3)); seatT += dt;
+      const w = THREE.MathUtils.smoothstep(o.sit, 0, .1);
+      sample(down, o.sit * down.length, w, move); ankle.copy(move);
+      if (rising > .002) { sample(up, (1 - o.sit) * up.length, w * rising, move); ankle.lerp(move, rising); }
+      sample(motions['seated' + who], seatT, seated, null, /Leg|Foot/);
+      hips.position.lerp(moved.copy(p.hips).add(ankle), w);
+    } else rising = seated = 0;
     if (sit > .001) {                       // 足首を残したまま、腰を後ろの座面に下ろす
       m.group.updateWorldMatrix(true, true);
       m.group.worldToLocal(B.feet[0].getWorldPosition(ankle));
@@ -934,7 +949,7 @@ export function makePerson(i = 0) {
       m.group.worldToLocal(B.feet[0].getWorldPosition(moved));
       m.inner.position.add(ankle.sub(moved));
     }
-    const turn = Math.min(1, sp / 1.25) * Math.sin(stride);
+    const turn = real ? 0 : Math.min(1, sp / 1.25) * Math.sin(stride);
     twist(B.spine2[0], root, 0, 1, 0, 0.042 * turn);
     twist(B.head[0], root, 0, 1, 0, -0.032 * turn);
     twist(B.spine[0], root, 1, 0, 0, 0.11 * down + 0.18 * reach);
@@ -968,7 +983,17 @@ export function makePerson(i = 0) {
     twist(B.head[0], root, 0, 1, 0, -shoulderTurn);
     // 家事・読書などの前かがみ。手の位置は arms.js が決める
     twist(B.spine[0], root, 1, 0, 0, .16 * poses.work + .17 * poses.type - .10 * poses.sit);
+    // 驚き：のけぞって肩が上がる　叱る：前へ乗り出して首を振る　困る：うなだれて首を振る
+    const { startle, hips: scold, fret } = poses;
+    if (startle + scold + fret > .004) {
+      twist(B.spine[0], root, 1, 0, 0, -.13 * startle + .07 * scold + .13 * fret);
+      twist(B.spine2[0], root, 1, 0, 0, -.05 * startle + .13 * fret);
+      twist(B.head[0], root, 1, 0, 0, .06 * startle + .10 * scold + .20 * fret);
+      twist(B.head[0], root, 0, 1, 0, Math.sin(T * 9) * .09 * scold + Math.sin(T * 5.2) * .13 * fret);
+      B.clavicle.forEach((bone, j) => twist(bone, root, 0, 0, 1, (j ? -1 : 1) * (.16 * startle + .10 * fret)));
+    }
     clearTable();
+    feet && feet.update(dt, sp < .1 ? 1 : 0);
     arms.update(dt, o.hands, o.at, 1 - Math.max(reach, progress));
     if (target) aim(target, m.group.rotation.y, progress);
   } };
