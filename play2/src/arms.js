@@ -69,12 +69,25 @@ const POSES = {
   wipe(h, s, c) { if (s > 0) return knee(h, s, c); h.g.set(-.1 + .09 * Math.sin(c.t * 6), .02, c.K[1].z + .2 + .04 * Math.cos(c.t * 6)); h.d.set(.1, -.25, 1); h.n.copy(DOWN); },
 };
 
+// 気持ちを表すしぐさ
+Object.assign(POSES, {
+  // 腰に手を当てる（叱る）
+  hips(h, s, c) { const slim = .179 - c.wide; h.g.set((.158 - 1.35 * slim) * s, c.S.y - .385 + 2.8 * slim, c.S.z + .015); h.n.set(-s, -.1, -.15); h.d.set(-.42 * s, -.35, .85); h.c = [.25, .4]; h.p = [1.3, -.25, -.55]; },
+  // はっとして、胸の前で両手を開く
+  startle(h, s, c) { h.g.set(.165 * s, c.S.y - .02, c.S.z + .27); h.n.set(-.25 * s, -.1, 1); h.d.set(.16 * s, 1, .12); h.c = [.05, .15]; h.p = [.75, -1, -.1]; },
+  // 頭を抱える
+  fret(h, s, c) {
+    h.g.set(.084 * s, .105, .03).applyQuaternion(c.head).add(c.H); h.d.set(-.24 * s, .9, -.34).applyQuaternion(c.head); h.n.set(-s, -.25, -.1).applyQuaternion(c.head);
+    h.c = [.3, .3]; h.p = [1, -.35, .55]; h.fore = .84;
+  },
+});
+
 export function makeArms(group, B) {
   const sides = [0, 1].map(i => ({
     s: i ? -1 : 1, knuckle: B.knuckles[i], tip: B.tips[i], curl: [0, 0], reach: B.hands[i].position.clone(), scale: 1, shoulder: B.arms[i], elbow: B.fore[i], hand: B.hands[i], w: 0, on: false, miss: 0,
     now: { g: V(), d: V(0, 0, 1), n: V(0, -1, 0) }, want: { g: V(), d: V(0, 0, 1), n: V(0, -1, 0), c: REST, p: BACK }, pole: V(...BACK),
   }));
-  const c = { S: V(), K: [V(), V()], H: V(), t: 0, at: V(), item: { at: V(), tilt: 0, on: false, free: false, q: new THREE.Quaternion() }, up: V(), face: V(), side: V(), back: V(), tmp: V(), head: new THREE.Quaternion(), m: new THREE.Matrix4() };
+  const c = { wide: .179, S: V(), K: [V(), V()], H: V(), t: 0, at: V(), item: { at: V(), tilt: 0, on: false, free: false, q: new THREE.Quaternion() }, up: V(), face: V(), side: V(), back: V(), tmp: V(), head: new THREE.Quaternion(), m: new THREE.Matrix4() };
   const O = V(), E = V(), W = V(), dir = V(), pole = V(), X = V(), Y = V(), Z = V(), a = V(), b = V(), m = new THREE.Matrix4();
   const q = new THREE.Quaternion(), pq = new THREE.Quaternion(), hq = new THREE.Quaternion(), body = new THREE.Quaternion();
   const keep = [new THREE.Quaternion(), new THREE.Quaternion(), new THREE.Quaternion()];
@@ -116,7 +129,7 @@ export function makeArms(group, B) {
       const pose = POSES[name], k = 1 - Math.exp(-7 * dt);
       c.t += dt; c.item.on = c.item.free = false; c.at.set(0, at?.y || 0, at?.z || 0);
       group.updateWorldMatrix(true, false); group.getWorldQuaternion(body);
-      local(sides[0].shoulder, c.S).add(local(sides[1].shoulder, a)).multiplyScalar(.5);
+      local(sides[0].shoulder, c.S).add(local(sides[1].shoulder, a)).multiplyScalar(.5); c.wide = Math.abs(a.x - c.S.x);
       local(B.shins[0], c.K[0]); local(B.shins[1], c.K[1]); local(B.head[0], c.H);
       B.head[0].getWorldQuaternion(c.head).premultiply(q.copy(body).invert());
       for (const A of [sides[1], sides[0]]) {
@@ -124,7 +137,7 @@ export function makeArms(group, B) {
         // 腕を下ろしている状態からは、その場所へまっすぐ上げる
         if (on && A.w < .02) { A.now.g.copy(A.want.g); A.now.d.copy(A.want.d); A.now.n.copy(A.want.n); A.pole.set(...A.want.p); }
         A.w += ((on ? 1 : 0) - A.w) * k; if (on && A.w > .995) A.w = 1;
-        if (on) { const f = A.name === name ? 1 : k * 1.6; A.now.g.lerp(A.want.g, Math.min(1, f)); A.now.d.lerp(A.want.d, Math.min(1, f)); A.now.n.lerp(A.want.n, Math.min(1, f)); if (A.now.g.distanceTo(A.want.g) < .03) A.name = name; }
+        if (on) { const f = A.name === name || A.w < .7 ? 1 : k * 1.6; A.now.g.lerp(A.want.g, Math.min(1, f)); A.now.d.lerp(A.want.d, Math.min(1, f)); A.now.n.lerp(A.want.n, Math.min(1, f)); if (A.now.g.distanceTo(A.want.g) < .03) A.name = name; }
         else A.name = null;
         // 指は手のひらの側へ曲げる
         for (let i = 0; i < 2; i++) { A.curl[i] += ((on ? A.want.c[i] : 0) - A.curl[i]) * k; const bone = i ? A.tip : A.knuckle; if (bone && A.curl[i] > .002) bone.quaternion.multiply(q.setFromAxisAngle(Y.set(0, 0, 1), -A.s * A.curl[i] * free)); }

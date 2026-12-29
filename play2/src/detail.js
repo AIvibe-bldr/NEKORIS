@@ -113,11 +113,32 @@ function mendClothes(mesh, woman, g = mesh.geometry) {
   for (let t = 0; t < ix.count; t += 3) { const v = [0, 1, 2].map(j => ix.getX(t + j)), s = v.find(k => fill[k * 4 + 3] > 0); if (s !== undefined) for (const k of v) if (!fill[k * 4 + 3] && !fill[k * 4]) fill.set(fill.subarray(s * 4, s * 4 + 3), k * 4); }
 }
 
+// 表情。[眉を上げる, 眉を寄せる(怒り), 眉尻を下げる(困り), 口角], [目を見開く, 目を細める, 口を開く]
+const MOODS = {
+  calm: [0, 0, 0, -.3, 0, 0, 0], happy: [.1, 0, 0, .55, 0, .35, 0], wonder: [.55, 0, .1, -.45, .45, 0, .12],
+  surprise: [1, 0, .15, -.4, .85, 0, .72], angry: [0, 1, 0, -1, .1, .4, 0], trouble: [.1, 0, 1, -1, 0, .25, .12],
+};
+// 顔の各部の位置（m）。cx, 目の高さ, 眉の高さ, 目の左右, 口の線の高さ, 口角の左右, 口の線の反り
+const FACE = [[.002, 1.612, .017, .034, -.071, .031, 5.2], [-.003, 1.494, .016, .032, -.065, .028, 3.8]];
+const faceWarp = ([cx, eye, brow, ex, my, mx, bend]) => `
+  if (position.y > ${(eye - .13).toFixed(3)}) {
+    vec2 f = position.xy - vec2(${cx.toFixed(4)}, ${eye.toFixed(4)}); float ax = abs(f.x), sx = sign(f.x), fr = smoothstep(.035, .056, position.z);
+    float by = f.y - ${brow.toFixed(4)}, bw = (by > 0. ? exp(-by*by/.0005) : exp(-by*by/.00006)) * (1. - smoothstep(.052, .07, ax)) * fr;
+    float inner = 1. - smoothstep(.01, .044, ax), arch = smoothstep(.012, .038, ax);
+    transformed.y += bw * (uMood.x * (.0062 + .0022*arch) + uMood.z * (.0082*inner - .0042*(1.-inner)) - uMood.y * (.0078*inner - .0024*(1.-inner)));
+    transformed.x -= sx * bw * inner * .0036 * (uMood.y + .5*uMood.z); transformed.z += bw * inner * .0022 * uMood.y;
+    float lx = (1. - smoothstep(.013, .022, abs(ax - ${ex.toFixed(4)}))) * fr, lu = f.y - .0055, ll = f.y + .0085;
+    transformed.y += lx * (exp(-lu*lu/.000022) * (uFace.x*.0036 - uFace.y*.0022 - uMood.y*.0016*(1.4-ax*25.)) + exp(-ll*ll/.00002) * (uFace.y*.0024 - uFace.x*.0014));
+    float line = f.y - (${my.toFixed(4)} + ${bend.toFixed(2)}*f.x*f.x), ck = exp(-pow((ax - ${mx.toFixed(4)})/.013, 2.) - pow(line/.011, 2.)) * fr;
+    transformed.y += ck * uMood.w * (uMood.w > 0. ? .0052 : .0078); transformed.x += sx * ck * (.0026*uMood.w - .0055*uFace.z);
+    float jaw = (1. - smoothstep(-.0065, .0035, line)) * (1. - smoothstep(.016, .046, ax)) * smoothstep(-.075, -.028, line) * fr;
+    transformed.y -= jaw * uFace.z * .0072; transformed.y += uFace.z * .0016 * smoothstep(-.001, .001, line) * exp(-line*line/.00006) * (1. - smoothstep(.01, .026, ax)) * fr;
+  }`;
 export function portraitSurface(root, woman) {
   const face = root.getObjectByName(root.name + 'Surface');
   mendClothes(face, woman); mendClothes(face, woman, farGeometry.get(face.geometry));      // 遠くで使う簡略メッシュも
   const mat = face.material = face.material.clone();
-  const lid = { value: 0 };
+  const lid = { value: 0 }, mood = { value: new THREE.Vector4() }, shape = { value: new THREE.Vector3() }, spot = FACE[woman ? 1 : 0];
   surface(mat, root.name + 'Portrait', `
     // _SEAM holds the seam blend and the sleeve mask for the fitted rig.
     vec3 cloth = ${woman ? 'vec3(.292,.290,.208)' : 'vec3(.728,.690,.728)'};
@@ -138,6 +159,13 @@ export function portraitSurface(root, woman) {
     float crease = smoothstep(.0002,.0013,abs(eye.y+.0025-15.*eye.x*eye.x));
     vec3 closed = mix(vec3(.061,.027,.021),vec3(.56,.31,.215),crease);
     diffuseColor.rgb = mix(diffuseColor.rgb,closed,uLid*socket);
+    // 口の中と、眉間・額のしわ
+    vec2 fp = vRest.xy - vec2(${spot[0].toFixed(4)},${spot[1].toFixed(4)}); float ax = abs(fp.x);
+    float lips = fp.y - (${spot[4].toFixed(4)} + ${spot[6].toFixed(2)}*fp.x*fp.x);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.045,.012,.012),step(.03,uFace.z)*(1.-smoothstep(.72,1.,length(vec2(fp.x/.0115,(lips+.0008)/(.0006+.0034*uFace.z)))))*front);
+    float knit = uMood.y*(1.-smoothstep(.0004,.0017,abs(ax-.0052-.10*(fp.y-.012))))*smoothstep(.002,.009,fp.y)*(1.-smoothstep(.016,.027,fp.y));
+    float brow = max(uMood.x,uMood.z*.8)*(1.-smoothstep(.0003,.0014,abs(mod(fp.y-.034+6.*ax*ax,.009)-.0045)))*smoothstep(.029,.034,fp.y)*(1.-smoothstep(.046,.052,fp.y))*(1.-smoothstep(.016,.036,ax));
+    diffuseColor.rgb *= 1. - front*(.38*knit + .10*brow);
   `, `
     roughnessFactor = mix(.85-.23*skin,.33,socket*(1.-uLid));
   `, `
@@ -149,14 +177,17 @@ export function portraitSurface(root, woman) {
   const prepare = mat.onBeforeCompile;
   mat.onBeforeCompile = shader => {
     prepare(shader);
-    shader.uniforms.uLid = lid;
-    shader.vertexShader = 'attribute vec3 _seam; attribute vec4 _fill; varying vec3 vSeam; varying vec4 vFill;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = _seam; vFill = _fill;');
-    shader.fragmentShader = 'uniform float uLid; varying vec3 vSeam; varying vec4 vFill;\n' + shader.fragmentShader
+    shader.uniforms.uLid = lid; shader.uniforms.uMood = mood; shader.uniforms.uFace = shape;
+    shader.vertexShader = 'uniform vec4 uMood; uniform vec3 uFace; attribute vec3 _seam; attribute vec4 _fill; varying vec3 vSeam; varying vec4 vFill;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = _seam; vFill = _fill;' + faceWarp(spot));
+    shader.fragmentShader = 'uniform float uLid; uniform vec4 uMood; uniform vec3 uFace; varying vec3 vSeam; varying vec4 vFill;\n' + shader.fragmentShader
       .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, vFill.a));');
   };
-  let timer = 1 + 3 * Math.random();
-  return { dispose: () => mat.dispose(), update(dt) {
+  let timer = 1 + 3 * Math.random(); const now = MOODS.calm.slice();
+  return { dispose: () => mat.dispose(), update(dt, name) {
+    const to = MOODS[name] || MOODS.calm, k = 1 - Math.exp(-dt * (name === 'surprise' ? 22 : 7));
+    now.forEach((v, i) => { now[i] = v + (to[i] - v) * k; }); mood.value.fromArray(now); shape.value.fromArray(now, 4);
+    if (name === 'surprise') timer = Math.max(timer, .3);          // 驚いた瞬間はまばたきしない
     timer -= dt;
     if (timer < -.18) timer = 2.1 + 3.7 * Math.random();
     lid.value = timer < 0 ? Math.sin(-timer * Math.PI / .18) ** 2 : 0;

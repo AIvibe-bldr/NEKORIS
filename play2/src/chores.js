@@ -1,6 +1,6 @@
 // 人の用事を、見て分かるようにする。手に持つ物、えさ皿の中身、テレビとパソコンの画面。
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { props } from './world.js?p=3';
+import { props } from './world.js?p=4';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .75, ...o });
 const clamp01 = v => Math.min(1, Math.max(0, v));
@@ -141,7 +141,7 @@ export function createChores(scene, mischief) {
   let level = .25, time = 0;
 
   function item(p) {
-    const at = p.state === 'life' && ITEMS[p.station], id = at && (at.carry || p.doing) ? p.station : null;
+    const at = p.state === 'life' && ITEMS[p.station], id = at && (at.carry && !(p.sit > 0) && !(p.huff > 0) || p.doing) ? p.station : null;
     let h = held.get(p);
     if (h && h.id !== id) { h.size -= .12; if (h.size <= 0) { drop(p, h); h = null; } }
     if (!h && id && p.model.hand) {
