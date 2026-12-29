@@ -64,17 +64,69 @@ function surface(mat, key, code, roughness, light = '', uniforms = {}) {
 
 // Eyes are part of each textured face. Use the unposed coordinates so the
 // eyelids and small corneal highlights follow the head through every pose.
+const patched = new WeakSet();
+/**
+ * 腕を下ろした姿勢で作られた服は、腕に隠れていた脇と腰に、袖や手の色が写り込んでいる。
+ * その部分を、まわりの正しい生地の色をメッシュ伝いになじませた色で埋める（_fill: 色と強さ）。
+ */
+function mendClothes(mesh, woman, g = mesh.geometry) {
+  if (!g || patched.has(g)) return; patched.add(g);
+  const P = g.attributes.position, uv = g.attributes.uv, seam = g.attributes._seam, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, n = P.count;
+  const fill = new Float32Array(n * 4); g.setAttribute('_fill', new THREE.BufferAttribute(fill, 4));
+  const image = mesh.material.map?.image; if (!image || !seam) return;
+  const S = 1024, c = document.createElement('canvas'); c.width = c.height = S;
+  const pen = c.getContext('2d', { willReadFrequently: true }); pen.drawImage(image, 0, 0, S, S);
+  const px = pen.getImageData(0, 0, S, S).data, lin = v => ((v / 255 + .055) / 1.055) ** 2.4;
+  const body = mesh.skeleton.bones.map(b => /Hips|Spine|UpLeg/.test(b.name));
+  const waist = woman ? [.962, .994] : [1.0, 1.045], tone = woman ? [[.62, .52, .47], [.258, .256, .183]] : [[.03, .029, .041], [.64, .60, .635]];
+  // 縫い目で分かれた頂点を位置でまとめる
+  const ids = new Map(), node = new Int32Array(n).fill(-1), nodes = [];
+  for (let i = 0; i < n; i++) {
+    const y = P.getY(i); if (y < .5 || y > 1.24) continue;
+    let k = 0; for (let j = 1; j < 4; j++) if (sw.getComponent(i, j) > sw.getComponent(i, k)) k = j;
+    if (!body[si.getComponent(i, k)] || (seam.getX(i) > .02 && seam.getY(i) > .5)) continue;
+    const key = Math.round(P.getX(i) * 5e3) + ',' + Math.round(y * 5e3) + ',' + Math.round(P.getZ(i) * 5e3);
+    let id = ids.get(key); if (id === undefined) { ids.set(key, id = nodes.length); nodes.push({ y, x: Math.abs(P.getX(i)), part: y < waist[0] ? 0 : y > waist[1] ? 1 : 2, bad: 0, sum: [0, 0, 0], count: 0, near: new Set() }); }
+    node[i] = id; const o = nodes[id], u = ((uv.getY(i) * S & S - 1) * S + (uv.getX(i) * S & S - 1)) * 4, rgb = [lin(px[u]), lin(px[u + 1]), lin(px[u + 2])];
+    // 縫い目の内側か、体の横で生地と違う色をしている点は、埋める対象
+    const t = tone[o.part === 1 ? 1 : 0], r = rgb.map((v, j) => v / t[j]), hi = Math.max(...r), lo = Math.min(...r);
+    if (seam.getX(i) > .02) o.bad = 1; else if (o.part < 2 && o.x > .085 && (hi / lo > (woman ? 1.32 : 1.9) || hi > (woman ? 1.55 : 2.4) || lo < .5)) o.bad = 1;
+    rgb.forEach((v, j) => o.sum[j] += v); o.count++;
+  }
+  const ix = g.index; if (!ix) return;
+  for (let t = 0; t < ix.count; t += 3) for (let j = 0; j < 3; j++) {
+    const a = node[ix.getX(t + j)], b = node[ix.getX(t + (j + 1) % 3)];
+    if (a >= 0 && b >= 0 && a !== b && nodes[a].part === nodes[b].part) { nodes[a].near.add(b); nodes[b].near.add(a); }
+  }
+  // 境目のにじみごと、2周り広げて埋める
+  for (let ring = 1; ring < 3; ring++) nodes.filter(o => !o.bad && o.part < 2 && [...o.near].some(k => nodes[k].bad === ring)).forEach(o => { o.bad = ring + 1; });
+  const open = nodes.filter(o => o.bad && o.part < 2);
+  for (const o of nodes) o.rgb = o.bad ? tone[o.part === 1 ? 1 : 0].slice() : o.sum.map(v => v / o.count);
+  for (const o of open) o.near = [...o.near];
+  for (let pass = 0; pass < 140; pass++) for (const o of open) {
+    if (!o.near.length) continue; let r = 0, q = 0, b = 0;
+    for (const k of o.near) { const v = nodes[k].rgb; r += v[0]; q += v[1]; b += v[2]; }
+    const w = 1.7 / o.near.length, m = -.7; o.rgb[0] = o.rgb[0] * m + r * w; o.rgb[1] = o.rgb[1] * m + q * w; o.rgb[2] = o.rgb[2] * m + b * w;
+  }
+  for (let i = 0; i < n; i++) { const o = nodes[node[i]]; if (!o || !o.bad || o.part === 2) continue; fill.set(o.rgb, i * 4); fill[i * 4 + 3] = o.bad === 3 ? .5 : 1; }
+  // 色のない頂点へ補間されて黒ずまないよう、となりの色を入れておく
+  for (let t = 0; t < ix.count; t += 3) { const v = [0, 1, 2].map(j => ix.getX(t + j)), s = v.find(k => fill[k * 4 + 3] > 0); if (s !== undefined) for (const k of v) if (!fill[k * 4 + 3] && !fill[k * 4]) fill.set(fill.subarray(s * 4, s * 4 + 3), k * 4); }
+}
+
 export function portraitSurface(root, woman) {
   const face = root.getObjectByName(root.name + 'Surface');
+  mendClothes(face, woman); mendClothes(face, woman, farGeometry.get(face.geometry));      // 遠くで使う簡略メッシュも
   const mat = face.material = face.material.clone();
   const lid = { value: 0 };
   surface(mat, root.name + 'Portrait', `
     // _SEAM holds the seam blend and the sleeve mask for the fitted rig.
-    vec3 cloth = ${woman ? 'vec3(.214,.216,.142)' : 'vec3(.706,.626,.604)'};
-    vec3 trousers = ${woman ? 'vec3(.628,.491,.402)' : 'vec3(.018,.016,.024)'};
+    vec3 cloth = ${woman ? 'vec3(.292,.290,.208)' : 'vec3(.728,.690,.728)'};
+    vec3 trousers = ${woman ? 'vec3(.748,.634,.578)' : 'vec3(.035,.034,.047)'};
     vec3 cuff = mix(vec3(.52,.26,.17),cloth,smoothstep(${woman ? '.966,.99' : '.854,.865'},vRest.y));
-    vec3 side = mix(trousers,cloth,smoothstep(${woman ? '.925,.942' : '.962,.978'},vRest.y));
+    vec3 side = mix(trousers,cloth,smoothstep(${woman ? '.990,.996' : '1.0,1.02'},vRest.y));
+    ${woman ? 'side = mix(side,vec3(.36,.19,.11),smoothstep(.966,.970,vRest.y)*(1.-smoothstep(.990,.994,vRest.y)));' : ''}
     diffuseColor.rgb = mix(diffuseColor.rgb,mix(side,cuff,vSeam.g)*.87,vSeam.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb,vFill.rgb,vFill.a);
     vec2 eye = vRest.xy - ${woman ? 'vec2(-.003,1.494)' : 'vec2(.002,1.612)'};
     eye.x = abs(eye.x) - ${woman ? '.031' : '.034'};
     float front = smoothstep(.042,.058,vRest.z);
@@ -91,16 +143,17 @@ export function portraitSurface(root, woman) {
   `, `
     // A warm diffuse fill softens the hard transition on skin in shaded rooms.
     outgoingLight += diffuseColor.rgb * (vec3(.175,.143,.125)*skin + .056*head);
-    outgoingLight += diffuseColor.rgb * .075 * vSeam.b;
+    outgoingLight += diffuseColor.rgb * .075 * vSeam.b * (1.-vFill.a);
     outgoingLight += vec3(.42,.48,.51) * glint * (1.-uLid);
   `);
   const prepare = mat.onBeforeCompile;
   mat.onBeforeCompile = shader => {
     prepare(shader);
     shader.uniforms.uLid = lid;
-    shader.vertexShader = 'attribute vec3 _seam; varying vec3 vSeam;\n' + shader.vertexShader
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = _seam;');
-    shader.fragmentShader = 'uniform float uLid; varying vec3 vSeam;\n' + shader.fragmentShader;
+    shader.vertexShader = 'attribute vec3 _seam; attribute vec4 _fill; varying vec3 vSeam; varying vec4 vFill;\n' + shader.vertexShader
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSeam = _seam; vFill = _fill;');
+    shader.fragmentShader = 'uniform float uLid; varying vec3 vSeam; varying vec4 vFill;\n' + shader.fragmentShader
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(mix(normal, nonPerturbedNormal, vFill.a));');
   };
   let timer = 1 + 3 * Math.random();
   return { dispose: () => mat.dispose(), update(dt) {

@@ -1,7 +1,7 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?p=2';
-import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=2';
-import { loadDetails } from './detail.js?p=2';
+import { dressLounge } from './lounge.js?p=3';
+import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=3';
+import { loadDetails } from './detail.js?p=3';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../../play/vendor/GLTFLoader.js';
@@ -734,7 +734,7 @@ export function buildWorld(scene, mobile = false) {
   for (const [dx, dz, c] of [[0, 0, 0xd8472b], [0.08, 0.05, 0xe8a530], [-0.07, 0.06, 0x7fae3a]]) {
     const f = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), std(c, { roughness: 0.5 })); f.position.set(6 + dx, 1.0, -3.95 + dz); f.castShadow = true; parent.add(f); props.fruit.push(f);
   }
-  piece('WoodenTable_01', [2.2, -2.05, 4.4, -1.15, 0, 0.75], 0, () => {                // ダイニングテーブル
+  piece('dining-table', [2.2, -2.05, 4.4, -1.15, 0, 0.75], Math.PI / 2, () => {                // ダイニングテーブル
     B(2.2, -2.05, 4.4, -1.15, 0.7, 0.75, M.wood, { table: true, r: 0.015 }); legs(2.28, -1.97, 4.32, -1.23, 0.7, 0.08, M.wood);
   });
   const chair = (x, z, back) => piece('kitchen-chair', [x - 0.27, z - 0.26, x + 0.27, z + 0.26, 0, 0.88], back * Math.PI / 2, () => {   // back: 背もたれが+z側なら1、-z側なら-1
@@ -753,7 +753,7 @@ export function buildWorld(scene, mobile = false) {
 
   // ── 廊下 ──
   fitDoors(B(9.5, 1.3, 9.98, 2.7, 0, 0.9, shaker(std, '#b48d60', 2)), 2, 'x');   // 下駄箱
-  piece('ClassicConsole_01', [-0.75, 2.4, 0.75, 2.9, 0, 0.86], Math.PI, () => {                                  // コンソール
+  piece('hall-console', [-0.75, 2.4, 0.75, 2.9, 0, 0.86], Math.PI / 2, () => {                                  // コンソール
     B(-0.7, 2.43, 0.7, 2.88, 0.8, 0.86, M.woodDark, { table: true }); legs(-0.68, 2.45, 0.68, 2.86, 0.8, 0.04, M.woodDark);
   });
   props.jar = cyl(-0.3, 2.66, 0.06, 0.86, 1.1, M.pot, 0.035);
@@ -779,8 +779,8 @@ export function buildWorld(scene, mobile = false) {
   // ── 書斎 ──
   B(0.4, 6.3, 2.2, 6.97, 0.72, 0.76, M.woodLight, { table: true, r: 0.012 }); legs(0.44, 6.33, 2.16, 6.93, 0.72, 0.05, M.steelDark);   // 机
   V(1.25, 6.75, 1.35, 6.82, 0.76, 0.9, M.black); V(0.95, 6.78, 1.65, 6.81, 0.86, 1.28, M.black);
-  panel(1.3, 1.07, 6.775, 0.66, 0.38, '-z', M.glass);
-  props.keyboard = V(1.05, 6.45, 1.55, 6.6, 0.76, 0.775, M.black);
+  props.monitor = panel(1.3, 1.07, 6.775, 0.66, 0.38, '-z', M.glass.clone());
+  props.keyboard = V(1.05, 6.37, 1.55, 6.52, 0.76, 0.775, M.black);
   props.tissue = V(-6.1, -4.38, -5.9, -4.27, 0.41, 0.48, std(0x7fb5c9, { roughness: 0.9 }));
   B(1.08, 5.55, 1.52, 5.99, 0.42, 0.48, M.black, { r: 0.02 }); cyl(1.3, 5.77, 0.03, 0.06, 0.42, M.steelDark); cyl(1.3, 5.77, 0.26, 0.02, 0.06, M.steelDark, 0.04);   // 椅子
   B(1.08, 5.52, 1.52, 5.57, 0.55, 1.0, M.black, { r: 0.02 });
@@ -879,8 +879,8 @@ export async function loadAssets(scene, onProgress, mobile = false, lite = false
     w.traverse((o) => {
       if (!o.isMesh) return;
       o.castShadow = o.receiveShadow = true;
-      // 黒くつぶれていた革と古材を、写真として自然な明るさに戻す
-      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5], WoodenTable_01: [1.75, 1.55, 1.35], ClassicConsole_01: [5.2, 3.9, 2.9] }[s.id];
+      // 暗めに出る木部を、リビングの家具と揃う明るさにする
+      const lift = { 'kitchen-chair': [1.7, 1.6, 1.5] }[s.id];
       if (lift && !o.material.userData.lifted) { o.material.color.setRGB(...lift); o.material.userData.lifted = true; }
     });
     scene.add(w); if (s.fallback.parent) scene.remove(s.fallback);

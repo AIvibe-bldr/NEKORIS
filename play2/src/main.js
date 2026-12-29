@@ -1,13 +1,14 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=2';
-import { loadDaylight, applyDaylight } from './daylight.js?p=2';
-import { createRadar } from './radar.js?p=2';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=3';
+import { loadDaylight, applyDaylight } from './daylight.js?p=3';
+import { createRadar } from './radar.js?p=3';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { createMischief, icon, NEST } from './mischief.js?p=2';
-import { STATIONS, nextStation } from './routine.js?p=2';
+import { createMischief, icon, NEST } from './mischief.js?p=3';
+import { createChores } from './chores.js?p=3';
+import { STATIONS, nextStation } from './routine.js?p=3';
 import { RoomEnvironment } from '../../play/vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=2';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=2';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=3';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=3';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -47,7 +48,8 @@ scene.add(sun, sun.target);
 
 const { lights } = buildWorld(scene, coarse);
 const updateLights = indoorLighting(scene, lights, coarse);
-const navDog = new NavGrid(0.34, 0.55), navMan = new NavGrid(0.34, 1.7);
+const DOG_H = .86;          // イヌの頭までの高さ。食卓（天板の下 0.7）はくぐれない
+const navDog = new NavGrid(0.34, DOG_H), navMan = new NavGrid(0.34, 1.7);
 
 // 端末の向きに合わせ、入力も描画も同じCSSピクセル座標で扱う。
 const app = $('app');
@@ -318,7 +320,7 @@ function readInput(dt) {
 }
 
 // ───────────── ゲーム状態 ─────────────
-const CAT_H = 0.28, CAT_R = 0.16, CAT_PROBES = [[0.25, 0.1], [-0.17, 0.09]], DOG_PROBES = [[0.4, 0.14], [-0.3, 0.1]], _pr = { x: 0, z: 0 };
+const CAT_H = 0.28, CAT_R = 0.16, CAT_PROBES = [[0.25, 0.1], [-0.17, 0.09]], DOG_PROBES = [[0.4, 0.14], [-0.3, 0.1]], DUCK_PROBES = [[0.2, 0.14], [-0.3, 0.1]], _pr = { x: 0, z: 0 };
 /** 体の前後に置いた小さな円でも当たり判定をして、長い体が壁や家具に突き刺さらないようにする */
 function bodyProbes(a, probes, yLo, yHi, radius) {
   const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
@@ -357,7 +359,7 @@ function resetCat() {
 function startLevel(n) {
   clearInput(); clearActors(); resetCat(); cat.inv = 2;
   game.level = n; game.time = 0; game.caught = 0; game.home = 0; game.combo = 1; game.comboT = 0; game.slow = 0;
-  game.tally = { mice: 0, prank: 0, miss: 0, big: 0, lost: 0 }; mischief.reset();
+  game.tally = { mice: 0, prank: 0, miss: 0, big: 0, lost: 0 }; mischief.reset(); chores.reset();
   const nm = game.total = Math.min(12, 4 + n), nd = n >= 4 ? 2 : 1, np = n >= 5 ? 3 : n >= 2 ? 2 : 1;
   for (let i = 0; i < nm; i++) {
     const first = n === 1 && i === 0;
@@ -370,7 +372,7 @@ function startLevel(n) {
   for (let i = 0; i < nd; i++) {
     const model = makeDog(i), alert = makeAlert(); alert.position.y = 0.95; model.group.add(alert);
     const bl = makeBlob(0.55); bl.scale.set(0.8, 1.3, 1); bl.position.y = 0.011; model.group.add(bl);
-    game.dogs.push({ ...dogStart[i], yaw: Math.PI, turnRate: 0, waiting: 0, voice: 0, r: 0.22, probes: DOG_PROBES, yLo: 0.15, yHi: 0.55, eye: 0.5, state: 'patrol', path: null, pi: 0, wait: 3 + i * 2, ignore: 0, lost: 0, repath: 0, barkT: 0, giveup: 0, timer: 0, lx: 0, lz: 0, spd: 0, cs: Math.min(5.2, 4.05 + n * 0.12), sus: 0, close: 0, model, alert, query: addQuery(model, 1.0) });
+    game.dogs.push({ ...dogStart[i], yaw: Math.PI, turnRate: 0, waiting: 0, voice: 0, r: 0.22, probes: DOG_PROBES, duck: 0, yLo: 0.15, yHi: DOG_H, eye: 0.5, state: 'patrol', path: null, pi: 0, wait: 3 + i * 2, ignore: 0, lost: 0, repath: 0, barkT: 0, giveup: 0, timer: 0, lx: 0, lz: 0, spd: 0, cs: Math.min(5.2, 4.05 + n * 0.12), sus: 0, close: 0, model, alert, query: addQuery(model, 1.0) });
     scene.add(model.group);
   }
   const manStart = [{ x: 5, z: -1.5 }, { x: -6, z: 5 }, { x: 1.5, z: 5 }];
@@ -378,7 +380,7 @@ function startLevel(n) {
     const model = makePerson(i + n), alert = makeAlert(); alert.position.y = 1.95; alert.scale.setScalar(0.22); model.group.add(alert);
     const bl = makeBlob(0.42, 0.4); bl.position.y = 0.011; model.group.add(bl);
     // 人の走りはネコの普段の足より速い。ダッシュか、登るか、隠れるかで逃げ切る
-    const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
+    const p = { ...manStart[i], yaw: 0, r: 0.27, yLo: 0.15, yHi: 1.7, eye: 1.55, grab: 0, target: null, lost: 0, lx: 0, lz: 0, state: 'life', path: null, pi: 0, wait: 0, cool: 0, timer: 0, repath: 0, spd: 0, low: 0, cs: Math.min(4.6, 3.35 + n * 0.1), sus: 0, sit: 0, day: i, hour: 0, station: null, doing: false, mess: null, model, alert, query: addQuery(model, 2.0), bubble: null };
     game.people.push(p); newErrand(p);
     scene.add(model.group);
   }
@@ -663,14 +665,26 @@ function steerDog(d, ux, uz, speed, dt, remaining = Infinity) {
   d.x += Math.sin(d.yaw) * stride;
   d.z += Math.cos(d.yaw) * stride;
   resolveCircle(d, d.r, d.yLo, d.yHi);
-  bodyProbes(d, d.probes, d.yLo, d.yHi, d.r);
+  // 頭を下げている間は、肩から先だけ天板の下に入る
+  bodyProbes(d, d.duck > .6 ? DUCK_PROBES : d.probes, d.yLo, d.yHi, d.r);
+  if (d.duck > .6) bodyProbes(d, [d.probes[0]], d.yLo, .6, d.r);
 }
 
+/** 格子では通れない椅子の間も、体の半径で通れるなら true */
+const _nc = { x: 0, z: 0 };
+function navClear(d, g) {
+  const n = Math.ceil(Math.hypot(g.x - d.x, g.z - d.z) / .1);
+  for (let i = 1; i <= n; i++) { _nc.x = d.x + (g.x - d.x) * i / n; _nc.z = d.z + (g.z - d.z) * i / n; if (resolveCircle(_nc, d.r - .02, d.yLo, d.yHi)) return false; }
+  return true;
+}
 function updateDog(d, dt) {
   const x0 = d.x, z0 = d.z, yaw0 = d.yaw;
   const dx = cat.x - d.x, dz = cat.z - d.z, dist = Math.hypot(dx, dz);
   // ローテーブルや椅子の上も安全。床からの小さなジャンプは従来通り。
   const elevated = cat.y >= 0.36 || (cat.onGround && cat.y > 0.1);
+  // 食卓の下に逃げたネコには、縁から頭を下げて差し入れる
+  const roof = catFurniture(), hiding = !!roof?.table && cat.y < roof.y0;
+  d.duck += ((d.state === 'chase' && hiding && dist < 1.5 ? 1 : 0) - d.duck) * Math.min(1, dt * 9);
   d.ignore = Math.max(0, d.ignore - dt);
   const alertDog = d.state === 'chase' || d.state === 'search';
   const sees = d.ignore <= 0 && canSee(d, 8, alertDog ? 2.5 : 1.3, alertDog ? -.15 : .2);
@@ -685,7 +699,7 @@ function updateDog(d, dt) {
   if (d.state === 'patrol') {
     if (d.sus >= 1) { d.state = 'chase'; d.lx = cat.x; d.lz = cat.z; d.lost = 0; d.repath = 0; d.giveup = 0; bark(1); showMsg('イヌに見つかった！ 高いところへ逃げろ！', 1.6); }
     else if (d.sus > .35 && sees) { d.spd = 0; d.path = null; d.wait = 1.6; d.waiting = 0; turnDog(d, Math.atan2(dx, dz), dt); }        // 立ち止まってじっと見る
-    else if (follow(d, navDog, 1.4, dt, steerDog)) { d.wait -= dt; if (d.wait <= 0) { const p = dogErrand(d); setPath(d, navDog, p.x, p.z); d.wait = p.stay; } }
+    else if (follow(d, navDog, 1.4, dt, steerDog)) { d.wait -= dt; if (d.eating) turnDog(d, Math.atan2(9.55 - d.x, -1.3 - d.z), dt); if (d.wait <= 0) { const p = dogErrand(d); setPath(d, navDog, p.x, p.z); d.wait = p.stay; } }
   } else if (d.state === 'chase') {
     // 追跡中にすぐ近くまで来たら、家具の上にいて見えなくても匂いと音で居場所が分かる
     if (sees || (cat.inv <= 0 && dist < 1.8 && los(d.x, d.z, cat.x, cat.z))) { d.lost = 0; d.lx = cat.x; d.lz = cat.z; } else d.lost += dt;
@@ -697,6 +711,18 @@ function updateDog(d, dt) {
       wag = true;
       d.barkT -= dt; if (d.barkT <= 0) { bark(.7); d.barkT = 1; }
       d.giveup += dt; if (d.giveup > 6) { d.state = 'patrol'; d.sus = 0; d.ignore = 7; d.path = null; d.wait = 0; }
+    } else if (hiding && dist < 3.5) {               // 椅子の間や天板の端など、頭を入れられる所へ回りこむ
+      d.repath -= dt;
+      if (d.repath <= 0) { d.goal = approachPoint(d, roof, true); setPath(d, navDog, d.goal?.x ?? d.lx, d.goal?.z ?? d.lz); d.repath = .3; }
+      const g = d.goal, gx = g ? g.x - d.x : 0, gz = g ? g.z - d.z : 0, gd = Math.hypot(gx, gz);
+      if (dist < .95 || (g && gd < .3)) steerDog(d, dx / dist, dz / dist, 1.6, dt);
+      else if (g && gd < 1.5 && navClear(d, g)) steerDog(d, gx / gd, gz / gd, d.cs * .7, dt);
+      else follow(d, navDog, d.cs, dt, steerDog);
+      // 届かないまま動けなければ、吠えてあきらめる
+      if (Math.hypot(d.x - x0, d.z - z0) < .3 * dt) {
+        d.giveup += dt; d.barkT -= dt; if (d.barkT <= 0) { bark(.7); d.barkT = 1; }
+        if (d.giveup > 5) { d.state = 'patrol'; d.sus = 0; d.ignore = 7; d.path = null; d.wait = 0; }
+      }
     } else if (sees && elevated && dist < 2.45 &&
                navDog.visible(d.x, d.z, cat.x - dx * 1.4 / dist, cat.z - dz * 1.4 / dist)) {
       steerDog(d, dx / dist, dz / dist, d.cs, dt, dist - 1.18);
@@ -731,10 +757,10 @@ function updateDog(d, dt) {
     sniff: d.state === 'search' || d.eating || (d.waiting > .12 && d.waiting < .8),
     look: tracking || (sees && d.sus > .35) ? THREE.MathUtils.clamp(angDiff(Math.atan2(dx, dz), d.yaw), -1, 1) : d.lead,
     pitch: tracking ? Math.atan2(d.eye - cat.y - .17, Math.max(.45, dist)) : 0,
-    bark: d.voice > 0 && d.voice % .2 > .09,
+    bark: d.voice > 0 && d.voice % .2 > .09, duck: d.duck,
   });
   return d.state === 'chase' && cat.inv <= 0 && !elevated &&
-    Math.hypot(cat.x - d.x, cat.z - d.z) < 0.6 && sightClear(d.x, 0.32, d.z, cat.x, cat.y + 0.15, cat.z);
+    Math.hypot(cat.x - d.x, cat.z - d.z) < (hiding && d.duck > .6 ? .9 : .6) && sightClear(d.x, 0.32, d.z, cat.x, cat.y + 0.15, cat.z);
 }
 
 // 高さは猫の足元で判定。キッチンの作業台とアイランドが上限。
@@ -797,7 +823,7 @@ function approachCat(p, dt, surface, under) {
 }
 
 function startChase(p) {
-  p.state = 'chase'; p.sus = 1; p.timer = 9; p.repath = 0; p.goal = null; p.lost = 0; p.lx = cat.x; p.lz = cat.z;
+  p.state = 'chase'; p.doing = false; p.sus = 1; p.timer = 9; p.repath = 0; p.goal = null; p.lost = 0; p.lx = cat.x; p.lz = cat.z;
   sfx.hey(); showMsg('「こらっ、待ちなさい！」', 1.4);
 }
 function backToLife(p, cool = 0) {
@@ -893,18 +919,24 @@ function updatePerson(p, dt, surface) {
   if (!reaching) { p.grab = 0; p.target = null; }
   mark(p);
   const doing = p.state === 'life' && p.doing;
-  if (p.bubbleFor !== (doing ? p.station : null)) {
-    p.bubbleFor = doing ? p.station : null;
+  // 何をしているかの印は「？」が出ている間も消さない
+  const task = doing ? st.icon : p.state === 'clean' ? '🧹' : null;
+  if (p.bubbleFor !== task) {
+    p.bubbleFor = task;
     if (p.bubble) { p.model.group.remove(p.bubble); p.bubble.material.map.dispose(); p.bubble.material.dispose(); p.bubble = null; }
-    if (doing) { p.bubble = icon(st.icon, .3, false, '#fff6dc'); p.model.group.add(p.bubble); }
+    if (task) { p.bubble = icon(task, .3, false, '#fff6dc'); p.model.group.add(p.bubble); }
   }
-  if (p.bubble) { p.bubble.visible = !p.query.visible; p.bubble.position.y = 2.02 - .42 * p.sit; }
+  p.low += ((pose === 'crouch' ? .5 : 0) - p.low) * Math.min(1, dt * 6);
+  const top = 2.02 - .42 * p.sit - p.low;
+  if (p.bubble) p.bubble.position.y = top;
+  p.query.position.y = top + (p.bubble ? .32 : 0);
   const last = p.model.group.position;
   const stepSpeed = p.sit > 0 ? 0 : Math.min(p.spd, Math.hypot(last.x - p.x, last.z - p.z) / dt);
   p.model.group.position.set(p.x, 0, p.z); p.model.group.rotation.y = p.yaw;
   const eyeing = sees && (chase || p.sus > .3);
   p.model.update(dt, stepSpeed, {
-    chase, pose, sit: THREE.MathUtils.smoothstep(p.sit, 0, 1),
+    chase, pose, hands: doing && (!st.seat || p.sit > .35) ? st.hands : pose === 'crouch' ? 'wipe' : pose === 'work' && p.state === 'clean' ? 'reach' : task === null && p.state === 'life' && p.station === 'tea' ? 'mug' : null, at: doing ? st.at : p.state === 'clean' ? { y: .95, z: .42 } : null,
+    sit: THREE.MathUtils.smoothstep(p.sit, 0, 1),
     reach: p.grab || (chase && sees && !surface && cat.y <= WAIST ? THREE.MathUtils.clamp((1.25 - dist) / 0.8, 0, 1) : 0),
     crouch: under && p.grab ? Math.min(1, p.grab * 1.6) : 0,
     target: p.grab ? cat : null,
@@ -1018,6 +1050,7 @@ function nearMiss() {
 }
 
 const mischief = createMischief(scene, { noise: (...a) => makeNoise(...a), sfx });
+const chores = createChores(scene, mischief);
 
 function updateVacuum(v, dt) {
   if (v.turn > 0) { v.turn -= dt; v.dir += dt * 2.5; }
@@ -1059,7 +1092,7 @@ function step(dt) {
   if (game.comboT > 0 && (game.comboT -= dt) <= 0) game.combo = 1;
   for (const n of game.noises) n.t += dt;
   while (game.noises[0]?.t > 1.4) game.noises.shift();
-  updateCat(dt); carrying(dt); mischief.update(dt, cat);
+  updateCat(dt); carrying(dt); mischief.update(dt, cat); chores.update(dt, game.people, game.dogs);
   game.reach = cat.stun > 0 ? null : mischief.near(cat);
   if (input.act && game.reach) {
     const prop = game.reach, points = mischief.use(prop, cat); game.reach = null;
@@ -1136,4 +1169,4 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-window.__game = { mischief, STATIONS, scene, camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { centering = null; camYaw = y; if (p != null) camPitch = p; } };
+window.__game = { mischief, chores, STATIONS, scene, camera, game, cat, input, keys, step, startLevel, navDog, navMan, boxes, setCam: (y, p) => { centering = null; camYaw = y; if (p != null) camPitch = p; } };
