@@ -1,6 +1,6 @@
 // 人の用事を、見て分かるようにする。手に持つ物、えさ皿の中身、テレビとパソコンの画面。
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { props } from './world.js?p=5';
+import { props } from './world.js?p=6';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .75, ...o });
 const clamp01 = v => Math.min(1, Math.max(0, v));

@@ -1,11 +1,11 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { motions, clipFrom, makeSampler, makeFeet } from './motion.js?p=5';
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid, farOf } from './detail.js?p=5';
-import { reshapeTail, makeTail } from './tail.js?p=5';
+import { motions, clipFrom, makeSampler, makeFeet } from './motion.js?p=6';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid, farOf } from './detail.js?p=6';
+import { reshapeTail, makeTail } from './tail.js?p=6';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { rng } from './world.js?p=5';
-import { isTouch, lite } from './device.js?p=5';
-import { makeArms } from './arms.js?p=5';
+import { rng } from './world.js?p=6';
+import { isTouch, lite } from './device.js?p=6';
+import { makeArms } from './arms.js?p=6';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
