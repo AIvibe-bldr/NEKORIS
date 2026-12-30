@@ -1,15 +1,15 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=4';
-import { loadDaylight, applyDaylight } from './daylight.js?p=4';
-import { createRadar } from './radar.js?p=4';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=5';
+import { loadDaylight, applyDaylight } from './daylight.js?p=5';
+import { createRadar } from './radar.js?p=5';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { createMischief, icon, NEST } from './mischief.js?p=4';
-import { createChores } from './chores.js?p=4';
-import { STATIONS, nextStation } from './routine.js?p=4';
+import { createMischief, icon, NEST } from './mischief.js?p=5';
+import { createChores } from './chores.js?p=5';
+import { STATIONS, nextStation } from './routine.js?p=5';
 import { RoomEnvironment } from '../../play/vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=4';
-import { loadMotion } from './motion.js?p=4';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=4';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=5';
+import { loadMotion } from './motion.js?p=5';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=5';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;

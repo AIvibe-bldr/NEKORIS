@@ -1,7 +1,7 @@
 // いたずらできる小物、割れた破片、ネコの寝床。
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { props, boxes, groundAt } from './world.js?p=4';
-import { makeBroadcast } from './chores.js?p=4';
+import { props, boxes, groundAt } from './world.js?p=5';
+import { makeBroadcast } from './chores.js?p=5';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .7, ...o });
 const angle = (a) => Math.atan2(Math.sin(a), Math.cos(a));

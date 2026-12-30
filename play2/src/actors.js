@@ -1,10 +1,11 @@
 // キャラクターのモデルとアニメーション（ネコ・イヌ・ネズミ・人・ロボット掃除機）
-import { motions, clipFrom, makeSampler, makeFeet } from './motion.js?p=4';
-import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid } from './detail.js?p=4';
+import { motions, clipFrom, makeSampler, makeFeet } from './motion.js?p=5';
+import { petSurface, detailControl, mouseCoat, portraitSurface, whiskers, furShells, catLid, farOf } from './detail.js?p=5';
+import { reshapeTail, makeTail } from './tail.js?p=5';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { rng } from './world.js?p=4';
-import { isTouch, lite } from './device.js?p=4';
-import { makeArms } from './arms.js?p=4';
+import { rng } from './world.js?p=5';
+import { isTouch, lite } from './device.js?p=5';
+import { makeArms } from './arms.js?p=5';
 import { clone as cloneSkinned } from '../../play/vendor/SkeletonUtils.js';
 
 const std = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.95, ...o });
@@ -429,8 +430,8 @@ function resident(gltf, name, i) {
   }));
   // 実際の人の動きの記録があれば、歩きと待機はそちらを使う
   const hips = scene.getObjectByName('mixamorigHips_' + i).position, real = motions['walk' + i] && motions['idle' + i];
-  const clips = real ? { walk: clipFrom(motions['walk' + i], i, hips, 'walk'), stand: clipFrom(motions['idle' + i], i, hips, 'stand') } : { walk, stand };
-  return { scene, clips, arm: name, s: 1, off: new THREE.Vector3(), real, hips: hips.clone(), pace: real ? motions['walk' + i].speed : 1.25 };
+  const clips = real ? { walk: clipFrom(motions['walk' + i], i, hips, 'walk'), run: clipFrom(motions['run' + i] || motions['walk' + i], i, hips, 'run'), stand: clipFrom(motions['idle' + i], i, hips, 'stand') } : { walk, stand };
+  return { scene, clips, arm: name, s: 1, off: new THREE.Vector3(), real, hips: hips.clone(), pace: real ? motions['walk' + i].speed : 1.25, dash: real && motions['run' + i]?.speed };
 }
 
 /** 読み込んだモデルを登録する（無ければコード生成の簡易モデルを使う） */
@@ -439,6 +440,7 @@ export function setCharacterModels(m) {
     if (m.cat) {
       const clips = Object.fromEntries(m.cat.animations.map(clip => [clip.name, clip]));
       if (['idle', 'walk', 'run', 'leap'].every(name => clips[name])) {
+        try { reshapeTail(m.cat.scene, farOf); } catch (e) { console.warn('しっぽは元の形で表示します', e); }
         petSurface(m.cat.scene, true);
         protos.cat = { scene: m.cat.scene, clips, s: 1, off: new THREE.Vector3() };
       }
@@ -556,7 +558,7 @@ export function makeCat() {
     const pelt = furShells(skin, isTouch ? 7 : 16);
     skin.parent.add(pelt); pelt.visible = furOn; shells.push(pelt);
   }
-  const seat = sitting(root), chest = root.getObjectByName('Chest');
+  const tail = makeTail(root), seat = sitting(root), chest = root.getObjectByName('Chest');
   const paws = pawShadows(m.group, root, .53);
   walk.paused = run.paused = leap.paused = true;
   const walkPeriod = walk.getClip().duration, runPeriod = run.getClip().duration;
@@ -610,7 +612,8 @@ export function makeCat() {
       const twitch = Math.max(0, Math.sin(2.3 * time + j * 3.8)) ** 24;
       twist(ear, root, 0, 1, 0, (j ? -1 : 1) * (0.17 * twitch + 0.16 * running));
     });
-    B.tail.forEach((bone, j) => {
+    if (tail) tail.update(dt, { walk: moving, run: running * moving * onFoot, air, sit, phase, yaw: o.turn || 0 });
+    else B.tail.forEach((bone, j) => {
       twist(bone, root, 0, 0, 1, Math.sin(time * (2.04 - .9 * sit) - j * 0.87) * (0.13 + j * 0.042));
       twist(bone, root, 1, 0, 0, (j === 0 ? -0.58 * running * onFoot : 0) + 0.08 * Math.sin(time * 2.9 - j));
     });
@@ -855,7 +858,8 @@ export function makePerson(i = 0) {
     }
   }
   const poses = { work: 0, type: 0, sit: 0, phone: 0, startle: 0, hips: 0, fret: 0 };
-  let sit = 0, sprint = 0;
+  const dash = p.dash ? m.acts.run : null; if (dash) a.paused = dash.paused = true;
+  let sit = 0, sprint = 0, phase = 0;
   const ankle = new THREE.Vector3(), moved = new THREE.Vector3();
   let squat = 0, lean = 0, gaze = 0, table = null;
   const head = new THREE.Vector3();
@@ -886,11 +890,14 @@ export function makePerson(i = 0) {
   return { group: m.group, hand, arms, setDistance: m.detail.setDistance, dispose() { face.dispose(); m.dispose(); }, update(dt, sp, o = {}) {
     T += dt;
     idle += ((sp < 0.1 ? 1 : 0) - idle) * (1 - Math.exp(-dt*13));
-    a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (p.pace + .5 * sprint));
+    if (dash) {                              // 歩きと走りは、同じ足が出る位相にそろえて混ぜる
+      const stride = THREE.MathUtils.lerp(p.pace * dur, p.dash * dash.getClip().duration, sprint);
+      phase = (phase + Math.min(2.1, sp / stride) * dt) % 1; a.time = phase * dur; dash.time = phase * dash.getClip().duration;
+    } else a.timeScale = sp < 0.1 ? .35 : Math.min(2.4, sp / (p.pace + .5 * sprint));
     sprint += (THREE.MathUtils.smoothstep(sp, 2.1, 3.4) - sprint) * (1 - Math.exp(-dt * 9));
     for (const key in poses) poses[key] += ((o.pose === key ? 1 : 0) - poses[key]) * (1 - Math.exp(-dt * (key === 'startle' ? 16 : 6)));
     sit = real ? 0 : THREE.MathUtils.smoothstep(o.sit || 0, 0, 1);
-    a.setEffectiveWeight(1-idle);
+    a.setEffectiveWeight((1 - idle) * (dash ? 1 - sprint : 1)); dash?.setEffectiveWeight((1 - idle) * sprint);
     m.acts.stand.setEffectiveWeight(idle);
     curl.quaternion.identity();
     m.reset(); hips.position.copy(hipsRest);
@@ -909,10 +916,10 @@ export function makePerson(i = 0) {
 
     face.update(dt, o.mood);
     curl.rotation.z = 0.16 * (1 - reach) + 0.24 * THREE.MathUtils.smoothstep(o.reach || 0, .82, 1);
-    if (sprint > .01) stretchStride(1 + .48 * sprint);
+    if (sprint > .01 && !dash) stretchStride(1 + .48 * sprint);
     const stride = a.time / dur * Math.PI * 2;
     m.inner.position.copy(p.off);
-    m.inner.position.y += .035 * sprint * Math.abs(Math.sin(stride));
+    if (!dash) m.inner.position.y += .035 * sprint * Math.abs(Math.sin(stride));
     if (real && o.sit > 0) {                 // 座る・立つ：記録を進み具合 o.sit に合わせて読む
       const k = 1 - Math.exp(-dt * 9), down = motions['sit' + who], up = motions['rise' + who];
       rising += ((o.rise ? 1 : 0) - rising) * k; seated += ((o.sit >= 1 ? 1 : 0) - seated) * (1 - Math.exp(-dt * 3)); seatT += dt;
@@ -952,12 +959,13 @@ export function makePerson(i = 0) {
     const turn = real ? 0 : Math.min(1, sp / 1.25) * Math.sin(stride);
     twist(B.spine2[0], root, 0, 1, 0, 0.042 * turn);
     twist(B.head[0], root, 0, 1, 0, -0.032 * turn);
-    twist(B.spine[0], root, 1, 0, 0, 0.11 * down + 0.18 * reach);
+    twist(B.spine[0], root, 1, 0, 0, 0.11 * down * (dash ? 1 - sprint : 1) + 0.18 * reach);
     twist(B.spine2[0], root, 1, 0, 0, 0.11 * reach + Math.sin(T * 1.5) * 0.014);
+    const swing = dash ? 0 : down;
     // 追跡中は腕を振り、手が届く距離で片手を前に出す。
-    twist(B.arms[0], root, 1, 0, 0, 0.28 * reach - 0.06 * down * Math.sin(stride));
-    twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * down * Math.sin(stride));
-    const jog = THREE.MathUtils.smoothstep(sp, 1.35, 2.55) * (1 - reach);
+    twist(B.arms[0], root, 1, 0, 0, 0.28 * reach - 0.06 * swing * Math.sin(stride));
+    twist(B.arms[1], root, 1, 0, 0, -0.86 * reach + 0.06 * swing * Math.sin(stride));
+    const jog = THREE.MathUtils.smoothstep(sp, 1.35, 2.55) * (1 - reach) * (dash ? .5 * (1 - sprint) : 1);
     twist(B.fore[0], root, 1, 0, 0, -.57 * jog);
     twist(B.fore[1], root, 1, 0, 0, -.26 * reach - .57 * jog);
     // Let the neck share the turn. Compensate for the forward tilt of

@@ -70,18 +70,18 @@ def grounded(rig,W,ank,lift=None):
     for s in('Left','Right'):
         low=(np.einsum('nij,kj->nki',W[s+'Foot'],sole(rig,s))[:,:,1]+ank[s][:,1:2]).min(1); ank[s][:,1]+=np.maximum(0,.012-low)
     return ank
-def walk(name,rig,phase_ref):
+def walk(name,rig,run=False):   # run: 両足が浮く間がある
     c=Clip(name,60); c.flat(slice(0,c.n)); mid=[]
     # 足が平らな瞬間（足首がいちばん低く遅い）を基準の足の向きにする
     for k in('LeftFoot','RightFoot'):
         v=np.linalg.norm(np.gradient(c.P[k],axis=0),axis=1); fr=np.argsort(v)[:10]; yl=smooth(c.yaw,20)[fr]; c.F[k]=Ro.from_matrix(ry(-yl)@c.R[k][fr]).mean().as_matrix(); mid.append(np.median(c.P[k][fr,1]))
     c.floor=np.mean(mid)-0
     trav=c.P['Hips'][-1]-c.P['Hips'][0]; head=np.arctan2(trav[0],trav[2]); d=np.einsum('ij,nj->ni',ry(-head)[0],c.P['LeftFoot']-c.P['Hips'])[:,2]
-    from scipy.signal import find_peaks; pk=find_peaks(smooth(d,2),distance=40)[0]; pk=[p for p in pk if p>14]
+    from scipy.signal import find_peaks; pk=find_peaks(smooth(d,2),distance=28 if run else 40)[0]; pk=[p for p in pk if p>14]
     best=None
     for a in pk:
         for b in pk:
-            if 45<b-a<85 and (best is None or abs(a+b-c.n)<abs(sum(best)-c.n)): best=(a,b)
+            if (36 if run else 45)<b-a<85 and (best is None or abs(a+b-c.n)<abs(sum(best)-c.n)): best=(a,b)
     a,b=best; ex=12; W,pos,k=retarget(c,a-ex,b,rig,np.array([head])); n=b-a
     ankh=rig['LeftFoot'][1]; ank={s:pos[s+'Foot']+[0,ankh,0] for s in('Left','Right')}; hips=pos['Hips']+[0,0,0]
     hips[:,1]+=ankh; v=(hips[-1,2]-hips[ex-1,2])/n*60; t=np.arange(len(hips))/60
@@ -95,7 +95,7 @@ def walk(name,rig,phase_ref):
     pts=[]
     for sd in('Left','Right'):
         for q in sole(rig,sd)[:2]: pts.append(np.einsum('nij,j->ni',W[sd+'Foot'],q)+ank[sd])
-    vz=np.stack([np.gradient(q[:,2])*60+v for q in pts]); wt=np.exp(-np.minimum(abs(vz)*9,60)); vs=smooth((wt*vz).sum(0)/wt.sum(0),1.5); print('  slip m/s: mean %.3f max %.3f'%(vs.mean(),abs(vs).max()),'raw v %.2f'%v)
+    vz=np.stack([np.gradient(q[:,2])*60+v for q in pts]); wt=np.exp(-np.minimum(abs(vz)*9,60)); vs=smooth((wt*vz).sum(0)/(wt.sum(0)+(.15 if run else 0)),1.5); print('  slip m/s: mean %.3f max %.3f'%(vs.mean(),abs(vs).max()),'raw v %.2f'%v)
     slip=np.cumsum(vs-vs[ex:].mean())/60; v2=v-vs[ex:].mean(); 
     for p in [hips,*ank.values()]: p[:,2]-=slip
     off=np.mean(hips[:,2]); 

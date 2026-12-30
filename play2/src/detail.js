@@ -319,7 +319,7 @@ export function furShells(skin, layers) {
       vLen = mix(vLen, .0026, leg);
       vLen *= (1. - .93 * muzzle) * (1. - .85 * ear);
       // 毛は後ろと下へ寝る
-      vec3 lay = vec3(0., -.35, -.95) * (1. - .55 * tail);
+      vec3 lay = mix(vec3(0., -.35, -.95), vec3(0., .40, -.45), tail);
       transformed += (normalize(normal) + lay * vTip * 1.15) * vLen * vTip;`);
     shader.fragmentShader = `varying vec3 vRoot; varying float vTip, vLen;
       float hash3(vec3 p) { p = fract(p * vec3(.1031,.1030,.0973)); p += dot(p, p.yxz + 33.33); return fract((p.x + p.y) * p.z); }

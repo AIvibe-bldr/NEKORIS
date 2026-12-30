@@ -7,7 +7,7 @@ export const motions = {};
 /** 読めなければ空のまま（人は以前の歩き方・座り方で動く） */
 export async function loadMotion() {
   try {
-    const res = await fetch('assets/motion.bin?p=1'); if (!res.ok) throw new Error(res.status);
+    const res = await fetch('assets/motion.bin?p=2'); if (!res.ok) throw new Error(res.status);
     const buf = await res.arrayBuffer(), n = new DataView(buf).getUint32(0, true);
     const head = JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), data = new Int16Array(buf, 4 + n);
     const w = head.bones.length * 4 + 3;
@@ -15,7 +15,7 @@ export async function loadMotion() {
   } catch (error) { console.warn('動きの記録を読めませんでした', error); }
 }
 
-/** 歩き・待機は、これまでどおり AnimationMixer で混ぜる */
+/** 歩き・走り・待機は、これまでどおり AnimationMixer で混ぜる */
 export function clipFrom(m, i, hips, name) {
   const n = m.frames + 1, times = Float32Array.from({ length: n }, (_, k) => k / m.fps), tracks = [];
   m.bones.forEach((bone, b) => {
