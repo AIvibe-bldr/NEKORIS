@@ -1,15 +1,15 @@
 // Catch me if you can — ゲーム本体
-import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=5';
-import { loadDaylight, applyDaylight } from './daylight.js?p=5';
-import { createRadar } from './radar.js?p=5';
+import { ac, audio, expandScreen, isTouch, lite } from './device.js?p=6';
+import { loadDaylight, applyDaylight } from './daylight.js?p=6';
+import { createRadar } from './radar.js?p=6';
 import * as THREE from '../../play/vendor/three.module.min.js';
-import { createMischief, icon, NEST } from './mischief.js?p=5';
-import { createChores } from './chores.js?p=5';
-import { STATIONS, nextStation } from './routine.js?p=5';
+import { createMischief, icon, NEST } from './mischief.js?p=6';
+import { createChores } from './chores.js?p=6';
+import { STATIONS, nextStation } from './routine.js?p=6';
 import { RoomEnvironment } from '../../play/vendor/RoomEnvironment.js';
-import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=5';
-import { loadMotion } from './motion.js?p=5';
-import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=5';
+import { buildWorld, indoorLighting, loadAssets, sightClear, boxes, keepInside, resolveCircle, groundAt, ceilingAt, cameraFraction, los, mouseBlocked, mouseCovered, NavGrid, BOUNDS, WALL_H } from './world.js?p=6';
+import { loadMotion } from './motion.js?p=6';
+import { makeCat, makeDog, makePerson, setCharacterModels, buildMouse, buildVacuum, animateMouse, makeAlert, makeBlob, setFur, buildMouseFrom, setCloth } from './actors.js?p=6';
 
 const $ = (id) => document.getElementById(id);
 const TAU = Math.PI * 2;
@@ -34,7 +34,7 @@ if (!lite) {
   room.dispose();
   pmrem.dispose();
 }
-let catView = false, gait = 0, motion = 0, rush = 0;
+let catView = false, gait = 0, motion = 0, rush = 0, spin = 0, flip = null;
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const camera = new THREE.PerspectiveCamera(62, 1, 0.05, 120);
 
@@ -172,6 +172,8 @@ function toggleView() {
   if (game.state !== 'play' || radar.open) return;
   catView = !catView;
   centering = null;
+  if (catView) camYaw = cat.yaw;            // いま猫が向いているほうを見る
+  spin = 0; flip = null;
   camPitch = neutralPitch();
   motion = gait = 0;
   cat.model.group.visible = catBlob.visible = !catView;
@@ -182,7 +184,7 @@ function toggleView() {
   $('catView').setAttribute('aria-pressed', String(catView));
   $('catView').title = catView ? '後方視点に戻す（V）' : '猫目線に切り替える（V）';
   $('catView').blur();
-  showMsg(catView ? '猫目線' : '後方視点', .8);
+  showMsg(catView ? '猫目線　下に倒すと振り返る' : '後方視点', catView ? 1.8 : .8);
 }
 $('catView').onclick = toggleView;
 let camYaw = Math.PI / 2, camPitch = HOME_PITCH, camDist = 1.7, centering = null;
@@ -355,7 +357,7 @@ function clearActors() {
 function resetCat() {
   Object.assign(cat, { x: SPAWN.x, y: 0, z: SPAWN.z, vx: 0, vy: 0, vz: 0, yaw: -Math.PI / 2, stamina: 1, tired: false, stun: 0, onGround: true, dashing: false, coyote: 0 });
   syncCatPose(0);
-  camYaw = cat.yaw; camPitch = neutralPitch(); motion = gait = 0; camDist = 1.7; centering = null;
+  camYaw = cat.yaw; camPitch = neutralPitch(); motion = gait = 0; camDist = 1.7; centering = flip = null; spin = 0;
 }
 function startLevel(n) {
   clearInput(); clearActors(); resetCat(); cat.inv = 2;
@@ -440,13 +442,35 @@ function updateThreat() {
 const radar = createRadar(boxes, game, cat, clearInput, NEST);
 
 // ───────────── ネコ ─────────────
+// 猫目線では、猫の顔とカメラをいつも同じ向きにする。スティックの左右は曲がる速さ、
+// 下は振り返り。倒した向きを毎回カメラから測ると回り続けるので、振り返りは倒した時に一度だけ決める。
+function steerEyes(dt, mx, my, mag) {
+  const side = Math.atan2(mx, my), wide = Math.abs(side);        // 0 が正面、+ が右
+  if (flip ? mag < .2 || wide < 1.65 : mag < .35 || wide < 2) flip = null;
+  else flip ??= { left: -side, x: mx };
+  let want, pace;
+  if (flip) {
+    const far = Math.abs(flip.left), step = Math.sign(flip.left) * Math.min(far, dt * THREE.MathUtils.clamp(far * 9, .8, 7.5));
+    camYaw += step; flip.left -= step;
+    want = far > .3 ? 0 : -2.6 * (mx - flip.x);                  // 振り返ったあとは、倒し具合の変化で曲がる
+    pace = 1 - THREE.MathUtils.smoothstep(far, .35, 1.3);
+  } else {
+    want = mag > .1 ? -Math.sign(side) * 3.1 * mag * THREE.MathUtils.clamp((wide - .09) / 1.3, 0, 1) ** 1.15 : 0;
+    pace = 1 - .58 * THREE.MathUtils.smoothstep(wide, .5, 1.6);
+  }
+  spin += (want - spin) * (1 - Math.exp(-11 * dt)); camYaw += spin * dt;
+  if (mag > .1) centering = null;
+  cat.yaw = camYaw;
+  return mag * pace;
+}
 function updateCat(dt) {
   const c = cat;
   c.inv = Math.max(0, c.inv - dt); c.stun = Math.max(0, c.stun - dt);
   let mx = input.x, my = input.y, mag = Math.hypot(mx, my);
   if (c.stun > 0) mx = my = mag = 0;
+  const drive = catView ? steerEyes(dt, mx, my, mag) : 0;
   const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-  const dx = fx * my - fz * mx, dz = fz * my + fx * mx;
+  const dx = catView ? fx * drive : fx * my - fz * mx, dz = catView ? fz * drive : fz * my + fx * mx;
   c.dashing = input.dash && !c.tired && mag > 0.3;
   if (c.dashing) { c.stamina -= dt / 3.5; if (c.stamina <= 0) { c.stamina = 0; c.tired = true; } }
   else { c.stamina = Math.min(1, c.stamina + dt / 5); if (c.stamina > 0.3) c.tired = false; }
@@ -455,7 +479,7 @@ function updateCat(dt) {
     const k = Math.min(1, dt * (c.onGround ? 12 : 4));
     c.vx += (dx * sp - c.vx) * k; c.vz += (dz * sp - c.vz) * k;
   } else { c.vx *= 1 - Math.min(1, dt * 3); c.vz *= 1 - Math.min(1, dt * 3); }
-  if (mag > 0.1) c.yaw = lerpAngle(c.yaw, Math.atan2(dx, dz), dt * 12);
+  if (mag > 0.1 && !catView) c.yaw = lerpAngle(c.yaw, Math.atan2(dx, dz), dt * 12);
   c.coyote = c.onGround ? 0.1 : c.coyote - dt;
   if (input.jumpBuf > 0 && c.coyote > 0 && c.stun <= 0) { c.vy = 5.7; c.onGround = false; c.coyote = 0; input.jumpBuf = 0; sfx.jump(); }
 
