@@ -14,13 +14,19 @@ def build(g):
         for b in('Neck','Head'):
             M=Ro.from_matrix(W[b]).mean().as_matrix(); W[b]=slerp(np.repeat(M[None],len(W[b]),0),W[b],np.full(len(W[b]),k))
             f=M[:,2]; W[b]=G.ry(-np.arctan2(f[0],f[2]))@W[b]
-    walks=[('35_01',0),('07_01',1)]
-    for name,i in walks:
-        rig=rd.rig[i]; T,H,fps,v=G.walk(name,rig,None)
+    def swing(T,k):        # 腕の振りを、平均の姿勢を中心に k 倍に
+        for b in('LeftArm','RightArm','LeftForeArm','RightForeArm'):
+            q=T[b]; M=Ro.from_quat(q); m=M.mean(); T[b]=(m*Ro.from_rotvec((m.inv()*M).as_rotvec()*k)).as_quat()
+            for n in range(1,len(q)):
+                if T[b][n]@T[b][n-1]<0: T[b][n]*=-1
+    walks=[('walk','35_01',0),('walk','07_01',1),('run','35_24',0),('run','35_24',1)]
+    for kind,name,i in walks:
+        rig=rd.rig[i]; T,H,fps,v=G.walk(name,rig,kind=='run')
+        if kind=='run': swing(T,1.45 if i==0 else 1.7)
         # 旧クリップと同じ位相（左脚が前へ振り出される時）から始める
         a=rd.j['animations'][i]; ch=[c for c in a['channels'] if rd.j['nodes'][c['target']['node']]['name']==f'mixamorigLeftUpLeg_{i}'][0]; q=rd.acc(a['samplers'][ch['sampler']]['output'])[:-1,0]; f=lambda x:np.angle(np.fft.fft(x)[1])
         ph=(f(T['LeftUpLeg'][:,0])-f(q))/(2*np.pi); ph=-ph%1
-        T,H,fp=G.sample(T,H,fps,ph,30); res.append(('walk%d'%i,T,H,fp,dict(loop=1,speed=round(v,3))))
+        T,H,fp=G.sample(T,H,fps,ph,30); res.append((kind+str(i),T,H,fp,dict(loop=1,speed=round(v,3))))
     for i in(0,1):
         rig=rd.rig[i]; stand=rig['Hips']-(rig['LeftFoot']+rig['RightFoot'])/2; an=rig['LeftFoot'][1]
         thigh=np.linalg.norm(rig['LeftLeg']-rig['LeftUpLeg']); seat=np.array([0,stand[1]-thigh*(1-np.cos(1.46)),stand[2]-thigh*np.sin(1.46)])

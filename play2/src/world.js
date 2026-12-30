@@ -1,7 +1,7 @@
 // 家の構築（壁・床・家具）、当たり判定、経路探索
-import { dressLounge } from './lounge.js?p=4';
-import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=4';
-import { loadDetails } from './detail.js?p=4';
+import { dressLounge } from './lounge.js?p=5';
+import { dressRooms, shapeProps, shaker, fitDoors, washerFront, laundrySpin } from './rooms.js?p=5';
+import { loadDetails } from './detail.js?p=5';
 import * as THREE from '../../play/vendor/three.module.min.js';
 import { RoundedBoxGeometry } from '../../play/vendor/RoundedBoxGeometry.js';
 import { GLTFLoader } from '../../play/vendor/GLTFLoader.js';
